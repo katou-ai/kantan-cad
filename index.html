@@ -2,7 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="かんたんCAD">
 <title>かんたんCAD - 3Dプリンター用モデル作成</title>
 <style>
   :root {
@@ -21,6 +25,9 @@
     font-family: "Yu Gothic UI", "Meiryo", sans-serif;
     background: var(--bg); color: var(--text);
     display: flex; flex-direction: column;
+    touch-action: manipulation;      /* ダブルタップ拡大を無効化 */
+    overscroll-behavior: none;       /* 引っ張りバウンスを無効化 */
+    -webkit-text-size-adjust: 100%;  /* 文字サイズ自動変更を無効化 */
   }
   header {
     display: flex; align-items: center; gap: 8px;
@@ -249,7 +256,7 @@
     </div>
   </div>
   <div id="viewport">
-    <div id="hint">ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）</div>
+    <div id="hint">PC: ドラッグ=回転 ／ ホイール=拡大縮小 ／ クリック=選択　｜　iPad: 図形を指でなぞる=移動、何もない所=回転、2本指=ズーム、長押し=メニュー（1マス=10mm）</div>
     <div id="sketchBar">
       <span>✏ プレートをクリックして点を置いてください（3点以上）</span>
       <label>高さ <input id="sketchH" type="number" value="10" min="0.4" step="1"> mm</label>
@@ -353,6 +360,12 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 new ResizeObserver(resize).observe(viewport);
+
+/* iPad: ページ全体のピンチ拡大を抑止（周りのUIを常に固定サイズに保つ）。
+   ※3Dビューの2本指ズームはOrbitControlsがcanvas上で別処理するので影響しません */
+document.addEventListener("gesturestart", e => e.preventDefault(), { passive: false });
+document.addEventListener("gesturechange", e => e.preventDefault(), { passive: false });
+document.addEventListener("gestureend", e => e.preventDefault(), { passive: false });
 
 /* ===== オーバーレイ（計測ラベル・選択枠） ===== */
 let measureResult = null;
@@ -1341,24 +1354,49 @@ let carryState = null;   // 図形をつかんで移動中
 let resizeMode = false;  // 角ドラッグでサイズ変更中
 let resizeDrag = null;   // 角ドラッグ（一様拡縮）
 let axisDrag = null;     // 辺の中点ドラッグ（1軸だけ拡縮）
+let dragMove = null, dragCandidate = null; // タッチで図形を指でなぞって移動
+const activePointers = new Set(); // 同時タッチ数の管理（2本指はピンチ扱い）
 let longPressTimer = null, longPressFired = false; // タッチ長押しで右クリックメニュー
 function cancelLongPress() { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } }
+// 同時タッチ数を管理。2本指になったら移動をやめてピンチ（回転/ズーム）に任せる
+window.addEventListener("pointerdown", e => {
+  activePointers.add(e.pointerId);
+  if (activePointers.size >= 2 && (dragMove || dragCandidate)) {
+    dragMove = null; dragCandidate = null; controls.enabled = true; clearSnapGuides();
+  }
+}, true);
+window.addEventListener("pointerup", e => activePointers.delete(e.pointerId));
+window.addEventListener("pointercancel", e => activePointers.delete(e.pointerId));
+
 renderer.domElement.addEventListener("pointerdown", e => {
   downPos = { x: e.clientX, y: e.clientY };
   longPressFired = false;
   cancelLongPress();
+  // タッチで図形に触れたら「なぞって移動」候補に。空白は視点回転のまま
+  if (e.pointerType === "touch" && e.isPrimary && activePointers.size <= 1
+      && !sketchMode && !measureMode && !carryState && !resizeMode) {
+    const o = pickObjectAt(e);
+    if (o) {
+      selectedId = o.id; rebuildAll();
+      const cy = getWorldBox(o).getCenter(new THREE.Vector3()).y;
+      const hit = screenToGround(e, cy);
+      dragCandidate = { o, planeY: cy, offX: hit ? o.pos.x - hit.x : 0, offZ: hit ? o.pos.z - hit.z : 0 };
+      controls.enabled = false; // 図形上のタッチは移動用（視点は回さない）
+    }
+  }
   if (e.pointerType === "touch" && !sketchMode && !measureMode && !carryState && !resizeMode) {
     const px = e.clientX, py = e.clientY;
     longPressTimer = setTimeout(() => {
       longPressTimer = null;
       longPressFired = true;
+      dragCandidate = null; dragMove = null; // 長押しはメニュー表示（移動しない）
       showCtx(px, py, pickObjectAt({ clientX: px, clientY: py }));
     }, 500);
   }
 });
 renderer.domElement.addEventListener("pointerup", e => {
   if (longPressFired) { longPressFired = false; return; } // 長押しでメニューを出した直後
-  if (carryState || resizeMode) return; // つかみ移動／サイズ変更中は通常クリック処理を止める
+  if (carryState || resizeMode || dragMove) return; // つかみ移動／サイズ変更中は通常クリック処理を止める
   if (!downPos) return;
   const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
   downPos = null;
@@ -1846,6 +1884,22 @@ document.addEventListener("pointerdown", e => {
 renderer.domElement.addEventListener("pointermove", e => {
   lastPointer = { x: e.clientX, y: e.clientY };
   if (longPressTimer && downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) cancelLongPress();
+  // タッチ: 図形をなぞって移動
+  if (dragCandidate && !dragMove && downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 4) {
+    dragMove = dragCandidate; dragCandidate = null; cancelLongPress(); snapshot();
+  }
+  if (dragMove) {
+    const hit = screenToGround(e, dragMove.planeY);
+    if (hit) {
+      const s = snapMove(hit.x + dragMove.offX, hit.z + dragMove.offZ, dragMove.o);
+      dragMove.o.pos.x = s.x;
+      dragMove.o.pos.z = s.z;
+      rebuildMesh(dragMove.o);
+      renderProps();
+      updateDimReadout();
+    }
+    return;
+  }
   if (carryState) {
     const hit = screenToGround(e, carryState.planeY);
     if (hit) {
@@ -1956,6 +2010,9 @@ window.addEventListener("pointerup", () => {
   cancelLongPress();
   if (resizeDrag) { resizeDrag = null; controls.enabled = true; }
   if (axisDrag) { axisDrag = null; controls.enabled = true; }
+  if (dragMove) { clearSnapGuides(); rebuildAll(); }
+  if (dragCandidate || dragMove) { controls.enabled = true; } // タッチ移動の終了で視点回転を戻す
+  dragCandidate = null; dragMove = null;
 });
 
 /* ================= チャットUI ================= */
