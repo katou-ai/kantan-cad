@@ -1,0 +1,3170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>かんたんCAD - 3Dプリンター用モデル作成</title>
+<style>
+  :root {
+    --bg: #1e2228;
+    --panel: #262b33;
+    --panel2: #2e343e;
+    --border: #3a4150;
+    --text: #e8eaed;
+    --sub: #9aa4b2;
+    --accent: #4f8ef7;
+    --accent2: #43a047;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: "Yu Gothic UI", "Meiryo", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  header h1 { font-size: 16px; margin-right: 12px; color: var(--accent); }
+  button {
+    background: var(--panel2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 12px; cursor: pointer; font-size: 13px;
+    font-family: inherit;
+  }
+  button:hover { background: #3a4150; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+  button.primary:hover { background: #3d7be0; }
+  button.export { background: var(--accent2); border-color: var(--accent2); color: #fff; font-weight: bold; }
+  button.export:hover { background: #388e3c; }
+  button.danger { color: #ff8a80; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #sidebar {
+    width: 240px; background: var(--panel); border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px;
+    flex-shrink: 0;
+  }
+  .section h2 { font-size: 12px; color: var(--sub); margin-bottom: 6px; letter-spacing: 1px; }
+  .shape-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .shape-grid button { padding: 8px 4px; font-size: 13px; }
+  #objList { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+  #objList li {
+    padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 13px;
+    display: flex; align-items: center; gap: 6px; border: 1px solid transparent;
+  }
+  #objList li:hover { background: var(--panel2); }
+  #objList li.selected { background: #33405a; border-color: var(--accent); }
+  #objList li .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  #objList li .del { margin-left: auto; color: var(--sub); font-size: 12px; padding: 0 4px; }
+  #objList li .del:hover { color: #ff8a80; }
+  #props { display: flex; flex-direction: column; gap: 6px; }
+  #props .row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  #props .row label { width: 60px; color: var(--sub); flex-shrink: 0; }
+  #props input[type=number], #props input[type=text] {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font-size: 12px;
+  }
+  #props input[type=color] { width: 40px; height: 26px; border: none; background: none; cursor: pointer; }
+  #props .triple { display: flex; gap: 4px; flex: 1; }
+  #props .info { font-size: 11px; color: var(--sub); }
+  #viewport { flex: 1; position: relative; min-width: 0; }
+  #viewport canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #hint {
+    position: absolute; top: 8px; left: 10px; font-size: 11px; color: var(--sub);
+    background: rgba(30,34,40,.7); padding: 4px 8px; border-radius: 6px; pointer-events: none;
+  }
+  #sketchBar {
+    display: none; position: absolute; top: 36px; left: 10px;
+    background: rgba(38,43,51,.95); border: 1px solid var(--accent);
+    border-radius: 8px; padding: 8px 12px; font-size: 12px;
+    align-items: center; gap: 8px;
+  }
+  #sketchBar input { width: 60px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+
+  /* ===== チャットパネル ===== */
+  #chatPanel {
+    width: 320px; background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  #chatHeader {
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: bold;
+  }
+  #chatHeader .status { font-size: 11px; color: var(--sub); font-weight: normal; flex: 1; }
+  #chatMsgs {
+    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .msg { max-width: 92%; padding: 8px 10px; border-radius: 10px; font-size: 13px;
+    line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+  .msg.ai { align-self: flex-start; background: var(--panel2); border-bottom-left-radius: 3px; }
+  .msg.sys { align-self: flex-start; background: none; padding: 0 4px; font-size: 12px; color: var(--sub); }
+  .msg.sys.ok { color: #81c784; }
+  .msg.sys.ng { color: #ff8a80; }
+  #chatInputRow { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; }
+  #chatInput {
+    flex: 1; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 13px; font-family: inherit;
+    resize: none; min-height: 38px; max-height: 120px;
+  }
+  #chatInput:focus { outline: none; border-color: var(--accent); }
+
+  /* ===== 設定モーダル ===== */
+  #settingsOverlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  #settingsBox {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; width: 420px; max-width: 92vw; display: flex; flex-direction: column; gap: 12px;
+  }
+  #settingsBox h2 { font-size: 15px; }
+  #settingsBox label { font-size: 12px; color: var(--sub); display: block; margin-bottom: 4px; }
+  #settingsBox input, #settingsBox select {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 13px;
+  }
+  #settingsBox .note { font-size: 11px; color: var(--sub); line-height: 1.6; }
+  #settingsBox .btns { display: flex; gap: 8px; justify-content: flex-end; }
+
+  /* ===== 右クリックメニュー ===== */
+  #ctxMenu {
+    display: none; position: fixed; z-index: 90;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 4px; min-width: 160px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+    font-size: 13px;
+  }
+  #ctxMenu .item { padding: 7px 12px; border-radius: 5px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+  #ctxMenu .item:hover { background: var(--accent); color: #fff; }
+  #ctxMenu .item.disabled { color: var(--sub); pointer-events: none; opacity: .5; }
+  #ctxMenu .sep { height: 1px; background: var(--border); margin: 4px 2px; }
+  #resizeHint {
+    display: none; position: absolute; top: 8px; right: 10px; font-size: 11px;
+    color: #ffd54f; background: rgba(30,34,40,.85); padding: 5px 10px; border-radius: 6px;
+  }
+  #dimReadout {
+    position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: var(--text);
+    background: rgba(38,43,51,.9); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; pointer-events: none; line-height: 1.5; max-width: 70%;
+  }
+  #dimReadout .lbl { color: var(--sub); }
+  #measureLabel {
+    position: fixed; transform: translate(-50%, -50%); font-size: 12px; font-weight: bold;
+    color: #1a1a1a; background: #ffd54f; border-radius: 10px; padding: 2px 8px;
+    pointer-events: none; display: none; white-space: nowrap; z-index: 80;
+  }
+  button.toggled { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (pointer: coarse) {
+    #ctxMenu .item { padding: 12px 16px; font-size: 14px; }
+    .shape-grid button { padding: 12px 4px; }
+  }
+
+  details { font-size: 12px; color: var(--sub); }
+  details summary { cursor: pointer; color: var(--text); font-size: 12px; margin-bottom: 4px; }
+  details ul { padding-left: 16px; line-height: 1.7; }
+  details code { color: #90caf9; background: var(--bg); padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>かんたんCAD</h1>
+  <button id="btnUndo" title="元に戻す (Ctrl+Z)">↩ 元に戻す</button>
+  <button id="btnRedo" title="やり直す (Ctrl+Y)">↪ やり直す</button>
+  <button id="btnSave">💾 保存</button>
+  <button id="btnLoad" title="保存したJSONや既存の3MFを読み込みます">📂 開く（JSON / 3MF）</button>
+  <button id="btnClear" class="danger">🗑 全部消す</button>
+  <span style="flex:1"></span>
+  <button id="btnToggleAI" title="AIアシスタントの表示/非表示（編集画面を広く使えます）">🤖 AIパネル</button>
+  <button id="btnStl" class="export">STLで書き出し</button>
+  <button id="btn3mf" class="export">3MFで書き出し（Bambu Studio用）</button>
+</header>
+
+<div id="main">
+  <div id="sidebar">
+    <div class="section">
+      <h2>形を追加</h2>
+      <div class="shape-grid">
+        <button data-shape="box">📦 箱</button>
+        <button data-shape="roundbox">🔲 角丸の箱</button>
+        <button data-shape="cylinder">🥫 円柱</button>
+        <button data-shape="sphere">⚽ 球</button>
+        <button data-shape="cone">🍦 円錐</button>
+        <button data-shape="tube">🍩 筒（穴あき）</button>
+        <button data-shape="halfcyl">🌉 かまぼこ</button>
+        <button data-shape="dome">🛕 ドーム</button>
+        <button data-shape="plate">▭ 板</button>
+        <button id="btnText">🔤 文字</button>
+        <button id="btnSketch">✏ 曲線を描く</button>
+      </div>
+    </div>
+    <div class="section">
+      <h2>加工（形を重ねてから）</h2>
+      <div class="shape-grid">
+        <button id="btnCut" title="選択した形で、重なっている形に穴を開けます">🕳 くり抜く</button>
+        <button id="btnUnion" title="選択した形と重なっている形を1つにします">🧲 合体</button>
+        <button id="btnStack" title="選択した形をいちばん近い形の上に載せます">⬆ 上に載せる</button>
+      </div>
+    </div>
+    <div class="section">
+      <h2>並べる・整える</h2>
+      <div class="shape-grid">
+        <button id="btnArray" title="選んだ形を等間隔に並べてコピーします">🔢 並べて複製</button>
+        <button id="btnMirror" title="選んだ形を左右反転します">◀▶ 左右反転</button>
+        <button id="btnAlignRow" title="すべての形を重ならないよう横一列に並べます">↔ 横一列に整列</button>
+        <button id="btnDrop" title="プレートから浮いた形を床にぴったり接地させます">⬇ 床に接地</button>
+      </div>
+    </div>
+    <div class="section">
+      <h2>ツール</h2>
+      <div class="shape-grid">
+        <button id="btnMeasure" title="2点をクリックして距離を測ります">📏 距離を測る</button>
+        <button id="btnSnap" title="移動時に他の形やグリッドに吸着させます" class="toggled">🧲 スナップON</button>
+      </div>
+    </div>
+    <div class="section">
+      <h2>オブジェクト一覧</h2>
+      <ul id="objList"></ul>
+    </div>
+    <div class="section">
+      <h2>選んだ形の設定</h2>
+      <div id="props"><div style="font-size:12px;color:var(--sub)">形をクリックして選択してください</div></div>
+    </div>
+    <div class="section">
+      <details>
+        <summary>💬 指示の例</summary>
+        <ul>
+          <li><code>幅30 奥行20 高さ10の箱を作って</code></li>
+          <li><code>真ん中に直径5の穴を開けて</code></li>
+          <li><code>円柱で箱をくり抜いて</code></li>
+          <li><code>球を箱の上に載せて</code></li>
+          <li><code>厚みだけ半分に。穴は丸いまま</code>（AI）</li>
+          <li><code>スマホスタンドを設計して</code>（AI）</li>
+          <li><code>元に戻して</code></li>
+        </ul>
+      </details>
+    </div>
+  </div>
+  <div id="viewport">
+    <div id="hint">ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）</div>
+    <div id="sketchBar">
+      <span>✏ プレートをクリックして点を置いてください（3点以上）</span>
+      <label>高さ <input id="sketchH" type="number" value="10" min="0.4" step="1"> mm</label>
+      <button id="btnSketchDone" class="primary">✅ 完了</button>
+      <button id="btnSketchCancel">✖ 取消</button>
+    </div>
+    <div id="resizeHint">⚪白い角=全体を拡大縮小 ／ 🔴横 🟢高さ 🔵奥行 の点=その方向だけ変える ／ 空白クリックで終了</div>
+    <div id="dimReadout"><span class="lbl">形を選ぶと寸法が出ます</span></div>
+  </div>
+  <div id="measureLabel"></div>
+  <div id="chatPanel">
+    <div id="chatHeader">
+      🤖 AIアシスタント
+      <span class="status" id="aiStatus"></span>
+      <button id="btnSettings" title="AI設定">⚙</button>
+    </div>
+    <div id="chatMsgs"></div>
+    <div id="chatInputRow">
+      <textarea id="chatInput" rows="1" placeholder="相談や指示をどうぞ（Enterで送信）"></textarea>
+      <button id="btnSend" class="primary">送信</button>
+    </div>
+  </div>
+</div>
+
+<div id="settingsOverlay">
+  <div id="settingsBox">
+    <h2>⚙ AIアシスタント設定</h2>
+    <div>
+      <label>Anthropic APIキー（sk-ant-... で始まるもの）</label>
+      <input id="setApiKey" type="password" placeholder="未設定なら簡易モード（決まった言い方のみ理解）">
+    </div>
+    <div>
+      <label>モデル</label>
+      <select id="setModel">
+        <option value="claude-opus-4-8">Claude Opus 4.8（かしこい・おすすめ）</option>
+        <option value="claude-sonnet-5">Claude Sonnet 5（バランス）</option>
+        <option value="claude-haiku-4-5">Claude Haiku 4.5（速い・低コスト）</option>
+      </select>
+    </div>
+    <div class="note">
+      APIキーはこのパソコンのブラウザ内（localStorage）にだけ保存され、Anthropic社のAPI以外には送信されません。
+      キーは <a href="https://console.anthropic.com/" target="_blank" style="color:#90caf9">console.anthropic.com</a> で発行できます（従量課金）。
+      キーが無くても、簡易モードで「幅30の箱を作って」などの決まった言い方は使えます。
+    </div>
+    <div class="btns">
+      <button id="btnSettingsCancel">キャンセル</button>
+      <button id="btnSettingsSave" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="ctxMenu"></div>
+
+<input type="file" id="fileInput" accept=".json,.3mf" style="display:none">
+
+<script src="https://unpkg.com/three@0.147.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://unpkg.com/three@0.147.0/examples/js/loaders/FontLoader.js"></script>
+<script src="https://unpkg.com/three@0.147.0/examples/js/geometries/TextGeometry.js"></script>
+<script>
+"use strict";
+
+/* ================= 基本セットアップ ================= */
+const PLATE = 256; // Bambu ビルドプレート mm
+const viewport = document.getElementById("viewport");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1e2228);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
+camera.position.set(120, 140, 200);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+viewport.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 15, 0);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.9));
+const dl = new THREE.DirectionalLight(0xffffff, 0.7);
+dl.position.set(100, 200, 150);
+scene.add(dl);
+
+const grid = new THREE.GridHelper(PLATE, PLATE / 10, 0x4a5568, 0x333a47);
+scene.add(grid);
+const plateMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(PLATE, PLATE),
+  new THREE.MeshBasicMaterial({ color: 0x232830, side: THREE.DoubleSide })
+);
+plateMesh.rotation.x = -Math.PI / 2;
+plateMesh.position.y = -0.05;
+scene.add(plateMesh);
+
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  if (w < 2 || h < 2) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener("resize", resize);
+new ResizeObserver(resize).observe(viewport);
+
+/* ===== オーバーレイ（計測ラベル・選択枠） ===== */
+let measureResult = null;
+const measureLabelEl = document.getElementById("measureLabel");
+function updateMeasureLabel() {
+  if (!measureResult) { measureLabelEl.style.display = "none"; return; }
+  const mid = measureResult.a.clone().add(measureResult.b).multiplyScalar(0.5);
+  const v = mid.clone().project(camera);
+  const rect = renderer.domElement.getBoundingClientRect();
+  measureLabelEl.style.display = "block";
+  measureLabelEl.style.left = ((v.x * 0.5 + 0.5) * rect.width + rect.left) + "px";
+  measureLabelEl.style.top = ((-v.y * 0.5 + 0.5) * rect.height + rect.top) + "px";
+  measureLabelEl.textContent = Math.round(measureResult.a.distanceTo(measureResult.b) * 10) / 10 + " mm";
+}
+
+(function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  updateMeasureLabel();
+  renderer.render(scene, camera);
+})();
+
+/* ================= データモデル ================= */
+let objects = [];
+let meshes = {};
+let selectedId = null;
+let idCounter = 1;
+const typeCounters = {};
+const undoStack = [], redoStack = [];
+let suppressSnapshot = false;
+
+const TYPE_LABEL = {
+  box: "箱", roundbox: "角丸箱", cylinder: "円柱", sphere: "球", cone: "円錐",
+  tube: "筒", halfcyl: "かまぼこ", dome: "ドーム", plate: "板",
+  sketch: "曲線形", custom: "加工形", text: "文字",
+};
+
+/* ===== フォント読み込み（文字の3D化に使用） ===== */
+const FONTS = {
+  helvetiker: { label: "標準ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/helvetiker_regular.typeface.json" },
+  helvetiker_bold: { label: "太ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/helvetiker_bold.typeface.json" },
+  optimer: { label: "細めセリフ", url: "https://unpkg.com/three@0.147.0/examples/fonts/optimer_regular.typeface.json" },
+  gentilis: { label: "セリフ", url: "https://unpkg.com/three@0.147.0/examples/fonts/gentilis_regular.typeface.json" },
+  droid: { label: "丸ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/droid/droid_sans_regular.typeface.json" },
+};
+const loadedFonts = {};
+const _fontLoader = new THREE.FontLoader();
+function ensureFont(key) {
+  return new Promise((resolve, reject) => {
+    if (loadedFonts[key]) return resolve(loadedFonts[key]);
+    const f = FONTS[key] || FONTS.helvetiker;
+    _fontLoader.load(f.url, (font) => { loadedFonts[key] = font; resolve(font); }, undefined, reject);
+  });
+}
+// 起動時に標準フォントを先読み
+ensureFont("helvetiker").catch(() => {});
+const PALETTE = ["#4f8ef7", "#f76e4f", "#43c978", "#f7c94f", "#b06ef7", "#f76ea8", "#5fd0d0", "#c9a97a"];
+let paletteIdx = 0;
+
+const DEFAULT_PARAMS = {
+  box:      { w: 20, d: 20, h: 20 },
+  roundbox: { w: 20, d: 20, h: 20, rad: 4 },
+  cylinder: { r: 10, h: 20 },
+  sphere:   { r: 10 },
+  cone:     { r: 10, h: 20 },
+  tube:     { ro: 10, ri: 6, h: 10 },
+  halfcyl:  { r: 10, len: 30 },
+  dome:     { r: 10 },
+  plate:    { w: 40, d: 40, h: 3 },
+  sketch:   { h: 10 },
+  text:     { size: 12, h: 3 },
+  custom:   {},
+};
+
+function roundedRectShape(w, d, rad) {
+  const r = Math.max(0.1, Math.min(rad, w / 2 - 0.01, d / 2 - 0.01));
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2 + r, -d / 2);
+  s.lineTo(w / 2 - r, -d / 2);
+  s.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+  s.lineTo(w / 2, d / 2 - r);
+  s.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2);
+  s.lineTo(-w / 2 + r, d / 2);
+  s.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r);
+  s.lineTo(-w / 2, -d / 2 + r);
+  s.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+  return s;
+}
+
+function sketchShape(pts) {
+  const v3 = pts.map(p => new THREE.Vector3(p.x, 0, p.z));
+  let sampled;
+  if (pts.length >= 3) {
+    const curve = new THREE.CatmullRomCurve3(v3, true, "catmullrom", 0.5);
+    sampled = curve.getPoints(Math.max(48, pts.length * 12));
+  } else {
+    sampled = v3;
+  }
+  return new THREE.Shape(sampled.map(p => new THREE.Vector2(p.x, -p.z)));
+}
+
+function buildGeometry(o) {
+  const p = o.params;
+  switch (o.type) {
+    case "box":
+    case "plate":
+      return new THREE.BoxGeometry(p.w, p.h, p.d);
+    case "roundbox": {
+      const g = new THREE.ExtrudeGeometry(roundedRectShape(p.w, p.d, p.rad),
+        { depth: p.h, bevelEnabled: false, curveSegments: 12 });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, -p.h / 2, 0);
+      return g;
+    }
+    case "cylinder":
+      return new THREE.CylinderGeometry(p.r, p.r, p.h, 48);
+    case "sphere":
+      return new THREE.SphereGeometry(p.r, 32, 24);
+    case "cone":
+      return new THREE.ConeGeometry(p.r, p.h, 48);
+    case "tube": {
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, p.ro, 0, Math.PI * 2, false);
+      const hole = new THREE.Path();
+      hole.absarc(0, 0, Math.max(0.1, Math.min(p.ri, p.ro - 0.2)), 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+      const g = new THREE.ExtrudeGeometry(shape, { depth: p.h, bevelEnabled: false, curveSegments: 48 });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, -p.h / 2, 0);
+      return g;
+    }
+    case "halfcyl": {
+      const s = new THREE.Shape();
+      s.absarc(0, 0, p.r, 0, Math.PI, false);
+      const g = new THREE.ExtrudeGeometry(s, { depth: p.len, bevelEnabled: false, curveSegments: 32 });
+      g.translate(0, -p.r / 2, -p.len / 2);
+      return g;
+    }
+    case "dome": {
+      const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(p.r, 0)];
+      for (let i = 1; i <= 24; i++) {
+        const th = (i / 24) * Math.PI / 2;
+        pts.push(new THREE.Vector2(p.r * Math.cos(th), p.r * Math.sin(th)));
+      }
+      const g = new THREE.LatheGeometry(pts, 48);
+      g.translate(0, -p.r / 2, 0);
+      return g;
+    }
+    case "sketch": {
+      const g = new THREE.ExtrudeGeometry(sketchShape(o.pts || []),
+        { depth: p.h, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, -p.h / 2, 0);
+      return g;
+    }
+    case "text": {
+      const font = loadedFonts[o.font] || loadedFonts.helvetiker;
+      if (!font) return new THREE.BoxGeometry(1, 1, 1); // フォント未読込時の仮
+      let g;
+      try {
+        g = new THREE.TextGeometry(o.text || "ABC", {
+          font, size: p.size, height: p.h, curveSegments: 6, bevelEnabled: false,
+        });
+      } catch (e) { return new THREE.BoxGeometry(1, 1, 1); }
+      g.computeBoundingBox();
+      const bb = g.boundingBox;
+      g.translate(-(bb.max.x + bb.min.x) / 2, -(bb.max.y + bb.min.y) / 2, -(bb.max.z + bb.min.z) / 2);
+      g.rotateX(-Math.PI / 2); // 上から読める向き（XZ平面に寝かせ、+Yに厚み）
+      return g;
+    }
+    case "custom": {
+      const m = o.mesh;
+      const arr = new Float32Array(m.t.length * 9);
+      let k = 0;
+      for (const t of m.t) {
+        for (const vi of t) {
+          arr[k++] = m.v[vi][0]; arr[k++] = m.v[vi][1]; arr[k++] = m.v[vi][2];
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+      g.computeVertexNormals();
+      return g;
+    }
+  }
+}
+
+function objHeight(o) {
+  const p = o.params;
+  switch (o.type) {
+    case "sphere": return p.r * 2;
+    case "dome": case "halfcyl": return p.r;
+    case "custom": return o.mesh.size[1];
+    case "text": return p.h; // 厚み方向（回転後は+Y）
+    default: return p.h;
+  }
+}
+
+function rebuildMesh(o) {
+  let m = meshes[o.id];
+  if (m) {
+    m.geometry.dispose();
+    m.geometry = buildGeometry(o);
+  } else {
+    m = new THREE.Mesh(buildGeometry(o),
+      new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05, side: THREE.DoubleSide }));
+    m.userData.id = o.id;
+    meshes[o.id] = m;
+    scene.add(m);
+  }
+  m.material.color.set(o.color);
+  m.material.emissive.set(o.id === selectedId ? 0x2a3a55 : 0x000000);
+  m.position.set(o.pos.x, o.pos.y, o.pos.z);
+  m.rotation.set(
+    THREE.MathUtils.degToRad(o.rot.x),
+    THREE.MathUtils.degToRad(o.rot.y),
+    THREE.MathUtils.degToRad(o.rot.z)
+  );
+  m.updateMatrixWorld(true);
+}
+
+function rebuildAll() {
+  for (const id of Object.keys(meshes)) {
+    if (!objects.find(o => o.id === Number(id))) {
+      scene.remove(meshes[id]);
+      meshes[id].geometry.dispose();
+      meshes[id].material.dispose();
+      delete meshes[id];
+    }
+  }
+  objects.forEach(rebuildMesh);
+  renderObjList();
+  renderProps();
+  updateDimReadout();
+}
+
+/* ===== 寸法の常時表示（選択枠＋数値） ===== */
+const selBox = new THREE.BoxHelper(new THREE.Mesh(new THREE.BufferGeometry()), 0xffd54f);
+selBox.material.depthTest = false;
+selBox.visible = false;
+scene.add(selBox);
+const dimReadoutEl = document.getElementById("dimReadout");
+function r1(v) { return Math.round(v * 10) / 10; }
+function updateDimReadout() {
+  const o = objects.find(x => x.id === selectedId);
+  if (o && meshes[o.id]) {
+    selBox.setFromObject(meshes[o.id]);
+    selBox.visible = true;
+    const s = new THREE.Box3().setFromObject(meshes[o.id]).getSize(new THREE.Vector3());
+    dimReadoutEl.innerHTML = '<span class="lbl">' + o.name + '</span>　幅' + r1(s.x) + ' × 奥行' + r1(s.z) + ' × 高さ' + r1(s.y) + ' mm';
+  } else {
+    selBox.visible = false;
+    if (objects.length) {
+      const box = new THREE.Box3();
+      for (const ob of objects) if (meshes[ob.id]) box.expandByObject(meshes[ob.id]);
+      const s = box.getSize(new THREE.Vector3());
+      dimReadoutEl.innerHTML = '<span class="lbl">全体</span>　' + r1(s.x) + ' × ' + r1(s.z) + ' × ' + r1(s.y) + ' mm';
+    } else {
+      dimReadoutEl.innerHTML = '<span class="lbl">形を選ぶと寸法が出ます</span>';
+    }
+  }
+}
+
+function getWorldBox(o) {
+  if (!meshes[o.id]) rebuildMesh(o);
+  return new THREE.Box3().setFromObject(meshes[o.id]);
+}
+
+/* ================= Undo / Redo ================= */
+function snapshot() {
+  if (suppressSnapshot) return;
+  undoStack.push(JSON.stringify(objects));
+  if (undoStack.length > 50) undoStack.shift();
+  redoStack.length = 0;
+}
+function undo() {
+  if (!undoStack.length) return log("これ以上戻せません", false);
+  redoStack.push(JSON.stringify(objects));
+  objects = JSON.parse(undoStack.pop());
+  if (!objects.find(o => o.id === selectedId)) selectedId = null;
+  rebuildAll();
+  log("元に戻しました");
+}
+function redo() {
+  if (!redoStack.length) return log("やり直す操作がありません", false);
+  undoStack.push(JSON.stringify(objects));
+  objects = JSON.parse(redoStack.pop());
+  rebuildAll();
+  log("やり直しました");
+}
+
+/* ================= オブジェクト操作 ================= */
+function nextName(type) {
+  typeCounters[type] = (typeCounters[type] || 0) + 1;
+  let name = (TYPE_LABEL[type] || type) + typeCounters[type];
+  while (objects.some(o => o.name === name)) {
+    typeCounters[type]++;
+    name = (TYPE_LABEL[type] || type) + typeCounters[type];
+  }
+  return name;
+}
+
+function addObject(type, params, opts = {}) {
+  snapshot();
+  const p = Object.assign({}, DEFAULT_PARAMS[type], params || {});
+  const o = {
+    id: idCounter++,
+    type,
+    name: nextName(type),
+    params: p,
+    pos: { x: opts.x ?? 0, y: 0, z: opts.z ?? 0 },
+    rot: { x: 0, y: 0, z: 0 },
+    color: opts.color || PALETTE[paletteIdx++ % PALETTE.length],
+  };
+  if (opts.pts) o.pts = opts.pts;
+  if (opts.text !== undefined) o.text = opts.text;
+  if (opts.font) o.font = opts.font;
+  if (type === "text") { o.text = o.text || "ABC"; o.font = o.font || "helvetiker"; }
+  if (opts.x === undefined) {
+    let shift = 0;
+    while (objects.some(other => Math.abs(other.pos.x - shift) < 5 && Math.abs(other.pos.z) < 5)) shift += 30;
+    o.pos.x = shift;
+  }
+  o.pos.y = opts.y ?? objHeight(o) / 2;
+  objects.push(o);
+  selectedId = o.id;
+  rebuildAll();
+  return o;
+}
+
+function deleteObjects(targets) {
+  snapshot();
+  const ids = targets.map(t => t.id);
+  objects = objects.filter(o => !ids.includes(o.id));
+  if (ids.includes(selectedId)) selectedId = null;
+  rebuildAll();
+}
+
+function duplicateObjects(targets) {
+  snapshot();
+  const created = [];
+  for (const t of targets) {
+    const c = JSON.parse(JSON.stringify(t));
+    c.id = idCounter++;
+    c.name = nextName(t.type);
+    const box = getWorldBox(t);
+    c.pos.x += Math.max(15, (box.max.x - box.min.x) + 5);
+    objects.push(c);
+    created.push(c);
+  }
+  if (created.length) selectedId = created[created.length - 1].id;
+  rebuildAll();
+  return created;
+}
+
+function isOnPlate(o) { return Math.abs(o.pos.y - objHeight(o) / 2) < 0.01; }
+function keepOnPlate(o, wasOnPlate) { if (wasOnPlate) o.pos.y = objHeight(o) / 2; }
+function round3(v) { return Math.round(v * 1000) / 1000; }
+
+function scaleRecipeNode(node, k, cx, cy, cz) {
+  if (!node) return;
+  if (node.shape) {
+    const s = node.shape;
+    for (const key of Object.keys(s.params || {})) s.params[key] = round3(s.params[key] * k);
+    if (s.pos) {
+      s.pos.x = round3(cx + (s.pos.x - cx) * k);
+      s.pos.y = round3(cy + ((s.pos.y ?? 0) - cy) * k);
+      s.pos.z = round3(cz + (s.pos.z - cz) * k);
+    }
+    if (s.pts) s.pts = s.pts.map(p => ({ x: round3(p.x * k), z: round3(p.z * k) }));
+    return;
+  }
+  scaleRecipeNode(node.a, k, cx, cy, cz);
+  scaleRecipeNode(node.b, k, cx, cy, cz);
+}
+
+function scaleObject(o, k) {
+  const onPlate = isOnPlate(o);
+  if (o.type === "custom" && o.recipe) {
+    scaleRecipeNode(o.recipe, k, o.recipeCenter.x, o.recipeCenter.y, o.recipeCenter.z);
+    rebuildFromRecipe(o);
+  } else if (o.type === "custom") {
+    o.mesh.v = o.mesh.v.map(v => [round3(v[0] * k), round3(v[1] * k), round3(v[2] * k)]);
+    o.mesh.size = o.mesh.size.map(s => round3(s * k));
+  } else {
+    for (const key of Object.keys(o.params)) o.params[key] = round3(o.params[key] * k);
+    if (o.pts) o.pts = o.pts.map(p => ({ x: round3(p.x * k), z: round3(p.z * k) }));
+  }
+  keepOnPlate(o, onPlate);
+}
+
+/* ================= CSG（ブーリアン演算）BSPベース ================= */
+const CSG_EPS = 1e-5;
+const vsub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const vcross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const vdot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const vneg = (a) => ({ x: -a.x, y: -a.y, z: -a.z });
+const vlerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+
+class CPlane {
+  constructor(n, w) { this.n = n; this.w = w; }
+  static fromPoints(a, b, c) {
+    const cr = vcross(vsub(b, a), vsub(c, a));
+    const len = Math.hypot(cr.x, cr.y, cr.z);
+    if (len < 1e-12) return null;
+    const n = { x: cr.x / len, y: cr.y / len, z: cr.z / len };
+    return new CPlane(n, vdot(n, a));
+  }
+  clone() { return new CPlane({ ...this.n }, this.w); }
+  flip() { this.n = vneg(this.n); this.w = -this.w; }
+  splitPolygon(poly, coFront, coBack, front, back) {
+    const COP = 0, FRONT = 1, BACK = 2, SPAN = 3;
+    let polyType = 0;
+    const types = [];
+    for (const v of poly.v) {
+      const t = vdot(this.n, v) - this.w;
+      const type = t < -CSG_EPS ? BACK : t > CSG_EPS ? FRONT : COP;
+      polyType |= type;
+      types.push(type);
+    }
+    switch (polyType) {
+      case COP: (vdot(this.n, poly.plane.n) > 0 ? coFront : coBack).push(poly); break;
+      case FRONT: front.push(poly); break;
+      case BACK: back.push(poly); break;
+      case SPAN: {
+        const f = [], b = [];
+        for (let i = 0; i < poly.v.length; i++) {
+          const j = (i + 1) % poly.v.length;
+          const ti = types[i], tj = types[j];
+          const vi = poly.v[i], vj = poly.v[j];
+          if (ti !== BACK) f.push(vi);
+          if (ti !== FRONT) b.push(ti !== BACK ? { ...vi } : vi);
+          if ((ti | tj) === SPAN) {
+            const t = (this.w - vdot(this.n, vi)) / vdot(this.n, vsub(vj, vi));
+            const v = vlerp(vi, vj, t);
+            f.push(v); b.push({ ...v });
+          }
+        }
+        const fp = f.length >= 3 ? CPoly.tryCreate(f) : null;
+        const bp = b.length >= 3 ? CPoly.tryCreate(b) : null;
+        if (fp) front.push(fp);
+        if (bp) back.push(bp);
+        break;
+      }
+    }
+  }
+}
+
+class CPoly {
+  constructor(vs, plane) { this.v = vs; this.plane = plane; }
+  static tryCreate(vs) {
+    const plane = CPlane.fromPoints(vs[0], vs[1], vs[2]);
+    return plane ? new CPoly(vs, plane) : null;
+  }
+  flip() { this.v.reverse(); this.plane.flip(); }
+}
+
+class BSP {
+  constructor(polys) { this.plane = null; this.front = null; this.back = null; this.polys = []; if (polys && polys.length) this.build(polys); }
+  invert() {
+    for (const p of this.polys) p.flip();
+    if (this.plane) this.plane.flip();
+    if (this.front) this.front.invert();
+    if (this.back) this.back.invert();
+    const t = this.front; this.front = this.back; this.back = t;
+  }
+  clipPolygons(list) {
+    if (!this.plane) return list.slice();
+    let front = [], back = [];
+    for (const p of list) this.plane.splitPolygon(p, front, back, front, back);
+    if (this.front) front = this.front.clipPolygons(front);
+    back = this.back ? this.back.clipPolygons(back) : [];
+    return front.concat(back);
+  }
+  clipTo(bsp) {
+    this.polys = bsp.clipPolygons(this.polys);
+    if (this.front) this.front.clipTo(bsp);
+    if (this.back) this.back.clipTo(bsp);
+  }
+  allPolygons() {
+    let ps = this.polys.slice();
+    if (this.front) ps = ps.concat(this.front.allPolygons());
+    if (this.back) ps = ps.concat(this.back.allPolygons());
+    return ps;
+  }
+  build(list) {
+    if (!list.length) return;
+    if (!this.plane) this.plane = list[0].plane.clone();
+    const front = [], back = [];
+    for (const p of list) this.plane.splitPolygon(p, this.polys, this.polys, front, back);
+    if (front.length) { if (!this.front) this.front = new BSP(); this.front.build(front); }
+    if (back.length) { if (!this.back) this.back = new BSP(); this.back.build(back); }
+  }
+}
+
+function csgSubtract(aP, bP) {
+  const a = new BSP(aP), b = new BSP(bP);
+  a.invert(); a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
+  a.build(b.allPolygons()); a.invert();
+  return a.allPolygons();
+}
+function csgUnion(aP, bP) {
+  const a = new BSP(aP), b = new BSP(bP);
+  a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
+  a.build(b.allPolygons());
+  return a.allPolygons();
+}
+
+function worldTris(o) {
+  const mesh = meshes[o.id];
+  mesh.updateMatrixWorld(true);
+  const geo = mesh.geometry;
+  const posAttr = geo.getAttribute("position");
+  const index = geo.getIndex();
+  const count = index ? index.count : posAttr.count;
+  const tmp = new THREE.Vector3();
+  const read = (i) => {
+    tmp.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+    return { x: tmp.x, y: tmp.y, z: tmp.z };
+  };
+  const tris = [];
+  for (let i = 0; i < count; i += 3) {
+    const a = read(index ? index.getX(i) : i);
+    const b = read(index ? index.getX(i + 1) : i + 1);
+    const c = read(index ? index.getX(i + 2) : i + 2);
+    const cr = vcross(vsub(b, a), vsub(c, a));
+    if (Math.hypot(cr.x, cr.y, cr.z) < 1e-10) continue;
+    tris.push([a, b, c]);
+  }
+  fixWinding(tris);
+  return tris;
+}
+
+function fixWinding(tris) {
+  let vol = 0;
+  for (const [a, b, c] of tris) vol += vdot(a, vcross(b, c));
+  if (vol < 0) for (const t of tris) { const tmp = t[1]; t[1] = t[2]; t[2] = tmp; }
+  return tris;
+}
+
+function trisToPolys(tris) {
+  const out = [];
+  for (const t of tris) {
+    const p = CPoly.tryCreate(t.map(v => ({ ...v })));
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+function polysToTris(polys) {
+  const tris = [];
+  for (const p of polys) {
+    for (let i = 2; i < p.v.length; i++) tris.push([p.v[0], p.v[i - 1], p.v[i]]);
+  }
+  return tris;
+}
+
+function makeCustomFromTris(tris, name, color) {
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const t of tris) for (const v of t) {
+    if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
+    if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y;
+    if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
+  }
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+  const verts = [], vmap = new Map(), triIdx = [];
+  const useDedupe = tris.length < 50000;
+  for (const t of tris) {
+    const ids = t.map(v => {
+      const arr = [round3(v.x - cx), round3(v.y - cy), round3(v.z - cz)];
+      if (!useDedupe) { verts.push(arr); return verts.length - 1; }
+      const key = arr.join(",");
+      if (vmap.has(key)) return vmap.get(key);
+      verts.push(arr); vmap.set(key, verts.length - 1);
+      return verts.length - 1;
+    });
+    if (ids[0] === ids[1] || ids[1] === ids[2] || ids[0] === ids[2]) continue;
+    triIdx.push(ids);
+  }
+  return {
+    id: idCounter++,
+    type: "custom",
+    name,
+    params: {},
+    pos: { x: round3(cx), y: round3(cy), z: round3(cz) },
+    rot: { x: 0, y: 0, z: 0 },
+    color,
+    mesh: { v: verts, t: triIdx, size: [round3(maxX - minX), round3(maxY - minY), round3(maxZ - minZ)] },
+  };
+}
+
+const CSG_TRI_LIMIT = 30000;
+
+/* ===== 設計レシピ: 加工手順を記憶し、寸法を変えて作り直せるようにする ===== */
+function recipeNode(o) {
+  if (o.type === "custom") return o.recipe ? JSON.parse(JSON.stringify(o.recipe)) : null;
+  const n = { shape: { type: o.type, params: JSON.parse(JSON.stringify(o.params)), pos: { ...o.pos }, rot: { ...o.rot } } };
+  if (o.pts) n.shape.pts = JSON.parse(JSON.stringify(o.pts));
+  return n;
+}
+
+function executeRecipe(node) {
+  if (!node) throw new Error("レシピがありません");
+  if (node.shape) {
+    const s = node.shape;
+    if (!DEFAULT_PARAMS[s.type]) throw new Error("不明な形: " + s.type);
+    const fake = { type: s.type, params: Object.assign({}, DEFAULT_PARAMS[s.type], s.params || {}), pts: s.pts };
+    const geo = buildGeometry(fake);
+    const mesh = new THREE.Mesh(geo);
+    mesh.position.set(s.pos?.x ?? 0, s.pos?.y ?? objHeight(fake) / 2, s.pos?.z ?? 0);
+    if (s.rot) mesh.rotation.set(
+      THREE.MathUtils.degToRad(s.rot.x || 0),
+      THREE.MathUtils.degToRad(s.rot.y || 0),
+      THREE.MathUtils.degToRad(s.rot.z || 0)
+    );
+    mesh.updateMatrixWorld(true);
+    return trisFromTempMesh(mesh);
+  }
+  const a = executeRecipe(node.a);
+  const b = executeRecipe(node.b);
+  if (a.length + b.length > CSG_TRI_LIMIT) throw new Error("レシピが複雑すぎます");
+  const polys = node.op === "union"
+    ? csgUnion(trisToPolys(a), trisToPolys(b))
+    : csgSubtract(trisToPolys(a), trisToPolys(b));
+  return fixWinding(polysToTris(polys));
+}
+
+function rebuildFromRecipe(o) {
+  const tris = executeRecipe(o.recipe);
+  if (!tris.length) throw new Error("作り直した結果、何も残りませんでした");
+  const delta = o.recipeCenter
+    ? { x: o.pos.x - o.recipeCenter.x, y: o.pos.y - o.recipeCenter.y, z: o.pos.z - o.recipeCenter.z }
+    : { x: 0, y: 0, z: 0 };
+  const nu = makeCustomFromTris(tris, o.name, o.color);
+  o.mesh = nu.mesh;
+  o.recipeCenter = { ...nu.pos };
+  o.pos = { x: nu.pos.x + delta.x, y: nu.pos.y + delta.y, z: nu.pos.z + delta.z };
+}
+
+function primaryShapeNode(node) {
+  if (!node) return null;
+  if (node.shape) return node;
+  return primaryShapeNode(node.a);
+}
+
+function doSubtract(target, tool) {
+  const ta = worldTris(target), tb = worldTris(tool);
+  if (ta.length + tb.length > CSG_TRI_LIMIT) { log("形が複雑すぎてくり抜きできません", false); return null; }
+  const res = polysToTris(csgSubtract(trisToPolys(ta), trisToPolys(tb)));
+  if (!res.length) { log("くり抜いた結果、何も残りませんでした", false); return null; }
+  const recA = recipeNode(target), recB = recipeNode(tool);
+  snapshot();
+  const ids = [target.id, tool.id];
+  objects = objects.filter(o => !ids.includes(o.id));
+  const merged = makeCustomFromTris(fixWinding(res), target.name, target.color);
+  if (recA && recB) { merged.recipe = { op: "subtract", a: recA, b: recB }; merged.recipeCenter = { ...merged.pos }; }
+  objects.push(merged);
+  selectedId = merged.id;
+  rebuildAll();
+  return merged;
+}
+
+function doUnion(list) {
+  let total = 0;
+  const trisList = list.map(o => { const t = worldTris(o); total += t.length; return t; });
+  if (total > CSG_TRI_LIMIT) { log("形が複雑すぎて合体できません", false); return null; }
+  let acc = trisToPolys(trisList[0]);
+  for (let i = 1; i < trisList.length; i++) acc = csgUnion(acc, trisToPolys(trisList[i]));
+  const res = polysToTris(acc);
+  if (!res.length) { log("合体に失敗しました", false); return null; }
+  let rec = recipeNode(list[0]);
+  for (let i = 1; i < list.length && rec; i++) {
+    const rb = recipeNode(list[i]);
+    rec = rb ? { op: "union", a: rec, b: rb } : null;
+  }
+  snapshot();
+  const ids = list.map(o => o.id);
+  objects = objects.filter(o => !ids.includes(o.id));
+  const merged = makeCustomFromTris(fixWinding(res), list[0].name, list[0].color);
+  if (rec) { merged.recipe = rec; merged.recipeCenter = { ...merged.pos }; }
+  objects.push(merged);
+  selectedId = merged.id;
+  rebuildAll();
+  return merged;
+}
+
+function overlapping(o) {
+  const box = getWorldBox(o);
+  return objects.filter(x => x.id !== o.id && box.intersectsBox(getWorldBox(x)));
+}
+
+function bestOverlap(o) {
+  const box = getWorldBox(o);
+  let best = null, bestVol = -1;
+  for (const x of objects) {
+    if (x.id === o.id) continue;
+    const other = getWorldBox(x);
+    if (!box.intersectsBox(other)) continue;
+    const inter = box.clone().intersect(other);
+    const s = inter.getSize(new THREE.Vector3());
+    const vol = Math.max(0, s.x) * Math.max(0, s.y) * Math.max(0, s.z);
+    if (vol > bestVol) { bestVol = vol; best = x; }
+  }
+  return best;
+}
+
+// 貫通穴用の円柱ツール（ox/oz は中心からのオフセット）
+function makeTempCylinderTool(target, r, ox = 0, oz = 0) {
+  const box = getWorldBox(target);
+  const h = (box.max.y - box.min.y) + 4;
+  const c = box.getCenter(new THREE.Vector3());
+  const geo = new THREE.CylinderGeometry(r, r, h, 48);
+  const mesh = new THREE.Mesh(geo);
+  mesh.position.set(c.x + ox, c.y, c.z + oz);
+  mesh.updateMatrixWorld(true);
+  return { mesh, recipe: { shape: { type: "cylinder", params: { r, h: round3(h) }, pos: { x: round3(c.x + ox), y: round3(c.y), z: round3(c.z + oz) }, rot: { x: 0, y: 0, z: 0 } } } };
+}
+
+function trisFromTempMesh(mesh) {
+  const posAttr = mesh.geometry.getAttribute("position");
+  const index = mesh.geometry.getIndex();
+  const count = index ? index.count : posAttr.count;
+  const tmp = new THREE.Vector3();
+  const read = (i) => { tmp.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld); return { x: tmp.x, y: tmp.y, z: tmp.z }; };
+  const tris = [];
+  for (let i = 0; i < count; i += 3) {
+    tris.push([read(index ? index.getX(i) : i), read(index ? index.getX(i + 1) : i + 1), read(index ? index.getX(i + 2) : i + 2)]);
+  }
+  mesh.geometry.dispose();
+  return fixWinding(tris);
+}
+
+function doSubtractWithTris(target, toolTris, toolRecipe, msg) {
+  const ta = worldTris(target);
+  if (ta.length + toolTris.length > CSG_TRI_LIMIT) { log("形が複雑すぎて穴を開けられません", false); return null; }
+  const res = polysToTris(csgSubtract(trisToPolys(ta), trisToPolys(toolTris)));
+  if (!res.length) { log("穴を開けた結果、何も残りませんでした", false); return null; }
+  const recA = recipeNode(target);
+  snapshot();
+  objects = objects.filter(o => o.id !== target.id);
+  const merged = makeCustomFromTris(fixWinding(res), target.name, target.color);
+  if (recA && toolRecipe) { merged.recipe = { op: "subtract", a: recA, b: toolRecipe }; merged.recipeCenter = { ...merged.pos }; }
+  objects.push(merged);
+  selectedId = merged.id;
+  rebuildAll();
+  if (msg) log(msg);
+  return merged;
+}
+
+/* ================= 上に載せる ================= */
+function stackOn(mover, base) {
+  snapshot();
+  const bb = getWorldBox(base), mb = getWorldBox(mover);
+  const bc = bb.getCenter(new THREE.Vector3()), mc = mb.getCenter(new THREE.Vector3());
+  mover.pos.x += bc.x - mc.x;
+  mover.pos.z += bc.z - mc.z;
+  mover.pos.y += bb.max.y - mb.min.y;
+  rebuildAll();
+}
+
+/* ================= 選択・一覧・プロパティUI ================= */
+const objListEl = document.getElementById("objList");
+const propsEl = document.getElementById("props");
+
+function renderObjList() {
+  objListEl.innerHTML = "";
+  for (const o of objects) {
+    const li = document.createElement("li");
+    if (o.id === selectedId) li.classList.add("selected");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = o.color;
+    const nm = document.createElement("span");
+    nm.textContent = o.name;
+    const del = document.createElement("span");
+    del.className = "del";
+    del.textContent = "✕";
+    del.title = "削除";
+    del.onclick = (e) => { e.stopPropagation(); deleteObjects([o]); log(o.name + " を削除しました"); };
+    li.append(dot, nm, del);
+    li.onclick = () => { selectedId = o.id; rebuildAll(); };
+    objListEl.appendChild(li);
+  }
+}
+
+const PARAM_LABEL = { w: "幅", d: "奥行", h: "高さ", r: "半径", ro: "外半径", ri: "内半径", rad: "角の丸み", len: "長さ", size: "文字サイズ" };
+
+function renderProps() {
+  const o = objects.find(x => x.id === selectedId);
+  propsEl.innerHTML = "";
+  if (!o) {
+    propsEl.innerHTML = '<div style="font-size:12px;color:var(--sub)">形をクリックして選択してください</div>';
+    return;
+  }
+  const addRow = (label, el) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const lb = document.createElement("label");
+    lb.textContent = label;
+    row.append(lb, el);
+    propsEl.appendChild(row);
+  };
+  const nameIn = document.createElement("input");
+  nameIn.type = "text"; nameIn.value = o.name;
+  nameIn.onchange = () => { o.name = nameIn.value || o.name; renderObjList(); };
+  addRow("名前", nameIn);
+  const colorIn = document.createElement("input");
+  colorIn.type = "color"; colorIn.value = o.color;
+  colorIn.oninput = () => { o.color = colorIn.value; rebuildMesh(o); renderObjList(); };
+  addRow("色", colorIn);
+  if (o.type === "text") {
+    const txtIn = document.createElement("input");
+    txtIn.type = "text"; txtIn.value = o.text || "";
+    txtIn.onchange = () => { snapshot(); o.text = txtIn.value || "A"; const onP = isOnPlate(o); rebuildMesh(o); keepOnPlate(o, onP); rebuildMesh(o); };
+    addRow("文字", txtIn);
+    const fontSel = document.createElement("select");
+    fontSel.style.cssText = "width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px;font-size:12px";
+    for (const [k, v] of Object.entries(FONTS)) {
+      const op = document.createElement("option");
+      op.value = k; op.textContent = v.label;
+      if ((o.font || "helvetiker") === k) op.selected = true;
+      fontSel.appendChild(op);
+    }
+    fontSel.onchange = async () => { snapshot(); o.font = fontSel.value; await ensureFont(o.font).catch(() => {}); const onP = isOnPlate(o); rebuildMesh(o); keepOnPlate(o, onP); rebuildMesh(o); };
+    addRow("フォント", fontSel);
+  }
+  for (const key of Object.keys(o.params)) {
+    const inp = document.createElement("input");
+    inp.type = "number"; inp.step = "1"; inp.min = "0.1";
+    inp.value = o.params[key];
+    inp.onchange = () => {
+      const v = parseFloat(inp.value);
+      if (!(v > 0)) { inp.value = o.params[key]; return; }
+      snapshot();
+      const onPlate = isOnPlate(o);
+      o.params[key] = v;
+      keepOnPlate(o, onPlate);
+      rebuildMesh(o);
+    };
+    addRow((PARAM_LABEL[key] || key) + " (mm)", inp);
+  }
+  if (o.type === "custom") {
+    const info = document.createElement("div");
+    info.className = "info";
+    info.textContent = "サイズ: " + o.mesh.size.map(s => Math.round(s * 10) / 10).join(" × ") + " mm"
+      + (o.recipe ? "（設計手順を記憶済み。「厚みを3mmに」等で穴を保ったまま作り直せます）" : "（読み込んだメッシュ。大きさは「◯倍にして」で変更）");
+    propsEl.appendChild(info);
+  }
+  const posWrap = document.createElement("div");
+  posWrap.className = "triple";
+  [["左右", "x"], ["前後", "z"], ["高さ", "y"]].forEach(([title, axisKey]) => {
+    const inp = document.createElement("input");
+    inp.type = "number"; inp.step = "1"; inp.title = title;
+    inp.value = round3(o.pos[axisKey]);
+    inp.onchange = () => {
+      const v = parseFloat(inp.value);
+      if (isNaN(v)) { inp.value = o.pos[axisKey]; return; }
+      snapshot();
+      o.pos[axisKey] = v;
+      rebuildMesh(o);
+    };
+    posWrap.appendChild(inp);
+  });
+  addRow("位置", posWrap);
+  const rotWrap = document.createElement("div");
+  rotWrap.className = "triple";
+  ["x", "y", "z"].forEach(axis => {
+    const inp = document.createElement("input");
+    inp.type = "number"; inp.step = "15"; inp.title = axis + "軸回転(度)";
+    inp.value = o.rot[axis];
+    inp.onchange = () => {
+      const v = parseFloat(inp.value);
+      if (isNaN(v)) { inp.value = o.rot[axis]; return; }
+      snapshot();
+      o.rot[axis] = v;
+      rebuildMesh(o);
+    };
+    rotWrap.appendChild(inp);
+  });
+  addRow("回転(度)", rotWrap);
+}
+
+/* ================= 曲線スケッチモード ================= */
+let sketchMode = false;
+let sketchPts = [];
+const sketchGroup = new THREE.Group();
+scene.add(sketchGroup);
+const sketchBar = document.getElementById("sketchBar");
+
+function startSketch() {
+  sketchMode = true;
+  sketchPts = [];
+  updateSketchPreview();
+  sketchBar.style.display = "flex";
+  log("曲線モード: プレート上をクリックして点を置き、「完了」を押してください");
+}
+function cancelSketch() {
+  sketchMode = false;
+  sketchPts = [];
+  updateSketchPreview();
+  sketchBar.style.display = "none";
+}
+function addSketchPoint(x, z) {
+  sketchPts.push({ x: round3(x), z: round3(z) });
+  updateSketchPreview();
+}
+function updateSketchPreview() {
+  while (sketchGroup.children.length) {
+    const c = sketchGroup.children.pop();
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) c.material.dispose();
+    sketchGroup.remove(c);
+  }
+  for (const p of sketchPts) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+    m.position.set(p.x, 0.5, p.z);
+    sketchGroup.add(m);
+  }
+  if (sketchPts.length >= 2) {
+    let pts3;
+    if (sketchPts.length >= 3) {
+      const curve = new THREE.CatmullRomCurve3(sketchPts.map(p => new THREE.Vector3(p.x, 0.5, p.z)), true, "catmullrom", 0.5);
+      pts3 = curve.getPoints(120);
+    } else {
+      pts3 = sketchPts.map(p => new THREE.Vector3(p.x, 0.5, p.z));
+    }
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts3),
+      new THREE.LineBasicMaterial({ color: 0xffd54f })
+    );
+    sketchGroup.add(line);
+  }
+}
+function finishSketch() {
+  if (sketchPts.length < 3) { log("点を3つ以上置いてください", false); return; }
+  const h = Math.max(0.4, parseFloat(document.getElementById("sketchH").value) || 10);
+  const cx = sketchPts.reduce((s, p) => s + p.x, 0) / sketchPts.length;
+  const cz = sketchPts.reduce((s, p) => s + p.z, 0) / sketchPts.length;
+  const rel = sketchPts.map(p => ({ x: round3(p.x - cx), z: round3(p.z - cz) }));
+  try {
+    const o = addObject("sketch", { h }, { pts: rel, x: round3(cx), z: round3(cz) });
+    log(o.name + " を作りました（高さ " + h + "mm）");
+  } catch (err) {
+    console.error(err);
+    log("この形は作れませんでした。線が交差しないように描いてください", false);
+  }
+  cancelSketch();
+}
+document.getElementById("btnSketch").onclick = startSketch;
+document.getElementById("btnSketchDone").onclick = finishSketch;
+document.getElementById("btnSketchCancel").onclick = cancelSketch;
+
+/* 文字を作る（フォントを読み込んでから配置） */
+async function createText(text, opts = {}) {
+  text = (text || "").trim();
+  if (!text) return null;
+  const fontKey = opts.font || "helvetiker";
+  try { await ensureFont(fontKey); }
+  catch (e) { log("フォントを読み込めませんでした（ネット接続を確認してください）", false); return null; }
+  const o = addObject("text", { size: opts.size || 12, h: opts.h || 3 },
+    { text, font: fontKey, x: opts.x, z: opts.z, color: opts.color });
+  rebuildMesh(o);
+  o.pos.y = objHeight(o) / 2;
+  rebuildAll();
+  log("文字「" + text + "」を作りました。板の上に載せて「合体」で浮き文字、「くり抜く」で彫り文字にできます");
+  return o;
+}
+document.getElementById("btnText").onclick = async () => {
+  const t = prompt("入れたい文字を入力してください（英数字がきれいに出ます）", "TEXT");
+  if (t) await createText(t);
+};
+// フォント未読込のテキストが混ざっていたら読み込んで再描画
+function ensureFontsForObjects() {
+  const keys = [...new Set(objects.filter(o => o.type === "text").map(o => o.font || "helvetiker"))];
+  const pending = keys.filter(k => !loadedFonts[k]);
+  if (!pending.length) return;
+  Promise.all(pending.map(k => ensureFont(k).catch(() => {}))).then(() => rebuildAll());
+}
+
+/* クリックで選択／スケッチ中は点を置く */
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let downPos = null;
+let carryState = null;   // 図形をつかんで移動中
+let resizeMode = false;  // 角ドラッグでサイズ変更中
+let resizeDrag = null;   // 角ドラッグ（一様拡縮）
+let axisDrag = null;     // 辺の中点ドラッグ（1軸だけ拡縮）
+let longPressTimer = null, longPressFired = false; // タッチ長押しで右クリックメニュー
+function cancelLongPress() { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } }
+renderer.domElement.addEventListener("pointerdown", e => {
+  downPos = { x: e.clientX, y: e.clientY };
+  longPressFired = false;
+  cancelLongPress();
+  if (e.pointerType === "touch" && !sketchMode && !measureMode && !carryState && !resizeMode) {
+    const px = e.clientX, py = e.clientY;
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      longPressFired = true;
+      showCtx(px, py, pickObjectAt({ clientX: px, clientY: py }));
+    }, 500);
+  }
+});
+renderer.domElement.addEventListener("pointerup", e => {
+  if (longPressFired) { longPressFired = false; return; } // 長押しでメニューを出した直後
+  if (carryState || resizeMode) return; // つかみ移動／サイズ変更中は通常クリック処理を止める
+  if (!downPos) return;
+  const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+  downPos = null;
+  if (moved > 5) return;
+  if (measureMode) { measurePick(e); return; }
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  if (sketchMode) {
+    const hit = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(groundPlane, hit)) addSketchPoint(hit.x, hit.z);
+    return;
+  }
+  const hits = raycaster.intersectObjects(Object.values(meshes));
+  selectedId = hits.length ? hits[0].object.userData.id : null;
+  rebuildAll();
+});
+
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "Escape" && sketchMode) { cancelSketch(); log("曲線モードをやめました"); }
+  if (e.key === "Escape" && measureMode) { stopMeasure(); }
+  if (e.key === "Escape" && resizeMode) { hideResize(); controls.enabled = true; }
+  if (e.key === "Delete" || e.key === "Backspace") {
+    const o = objects.find(x => x.id === selectedId);
+    if (o) { deleteObjects([o]); log(o.name + " を削除しました"); }
+  }
+  if (e.ctrlKey && e.key === "z") { e.preventDefault(); undo(); }
+  if (e.ctrlKey && e.key === "y") { e.preventDefault(); redo(); }
+});
+
+/* ================= ダブルクリックでつかんで移動 ================= */
+function pickObjectAt(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(Object.values(meshes));
+  return hits.length ? objects.find(o => o.id === hits[0].object.userData.id) : null;
+}
+function screenToGround(e, y) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y);
+  const hit = new THREE.Vector3();
+  return raycaster.ray.intersectPlane(plane, hit) ? hit : null;
+}
+const hintEl = document.getElementById("hint");
+function startCarry(o) {
+  hideResize();
+  hideCtx();
+  selectedId = o.id; rebuildAll();
+  snapshot();
+  const box = getWorldBox(o);
+  const cy = box.getCenter(new THREE.Vector3()).y;
+  const hit = screenToGround({ clientX: lastPointer.x, clientY: lastPointer.y }, cy);
+  carryState = {
+    o, planeY: cy,
+    offX: hit ? o.pos.x - hit.x : 0,
+    offZ: hit ? o.pos.z - hit.z : 0,
+  };
+  controls.enabled = false;
+  hintEl.textContent = "🖐 マウスで移動 ／ クリックで置く";
+}
+function dropCarry() {
+  if (!carryState) return;
+  carryState = null;
+  controls.enabled = true;
+  clearSnapGuides();
+  hintEl.textContent = "ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）";
+  rebuildAll();
+}
+let lastPointer = { x: 0, y: 0 };
+renderer.domElement.addEventListener("dblclick", e => {
+  if (sketchMode) return;
+  const o = pickObjectAt(e);
+  if (o) { e.preventDefault(); startCarry(o); }
+});
+
+/* ===== 1軸ごとの寸法（ローカル軸の全長 x/y/z） ===== */
+function localFull(o) {
+  const p = o.params;
+  switch (o.type) {
+    case "box": case "plate": case "roundbox": return { x: p.w, y: p.h, z: p.d };
+    case "cylinder": case "cone": return { x: p.r * 2, y: p.h, z: p.r * 2 };
+    case "sphere": return { x: p.r * 2, y: p.r * 2, z: p.r * 2 };
+    case "dome": return { x: p.r * 2, y: p.r, z: p.r * 2 };
+    case "halfcyl": return { x: p.r * 2, y: p.r, z: p.len };
+    case "tube": return { x: p.ro * 2, y: p.h, z: p.ro * 2 };
+    case "text": return { x: (p.size * ((o.text || "A").length) * 0.62) || p.size, y: p.h, z: p.size };
+    case "custom": return { x: o.mesh.size[0], y: o.mesh.size[1], z: o.mesh.size[2] };
+    default: return { x: p.w || 10, y: p.h || 10, z: p.d || 10 };
+  }
+}
+// axis('x'|'y'|'z')の全長を val にする（ローカル軸ごと）
+function setLocalFull(o, axis, val) {
+  val = Math.max(0.4, val);
+  const p = o.params;
+  const old = localFull(o);
+  const ratio = val / (old[axis] || 1);
+  switch (o.type) {
+    case "box": case "plate": case "roundbox":
+      if (axis === "x") p.w = round3(val); else if (axis === "y") p.h = round3(val); else p.d = round3(val); break;
+    case "cylinder": case "cone":
+      if (axis === "y") p.h = round3(val); else p.r = round3(val / 2); break;
+    case "sphere": p.r = round3(val / 2); break;
+    case "dome": p.r = round3(axis === "y" ? val : val / 2); break;
+    case "halfcyl":
+      if (axis === "y") p.r = round3(val); else if (axis === "z") p.len = round3(val); else p.r = round3(val / 2); break;
+    case "tube":
+      if (axis === "y") p.h = round3(val); else { p.ri = round3(p.ri * ratio); p.ro = round3(val / 2); } break;
+    case "text":
+      if (axis === "y") p.h = round3(val); else p.size = round3(p.size * ratio); break;
+    case "custom":
+      if (o.recipe) {
+        const base = primaryShapeNode(o.recipe);
+        if (base) {
+          const bp = base.shape.params;
+          if (axis === "x" && "w" in bp) bp.w = round3(val);
+          else if (axis === "y") { if ("h" in bp) bp.h = round3(val); else if ("r" in bp) bp.r = round3(val / 2); if ("len" in bp && !("h" in bp)) bp.len = round3(val); }
+          else if (axis === "z") { if ("d" in bp) bp.d = round3(val); else if ("len" in bp) bp.len = round3(val); }
+        }
+        rebuildFromRecipe(o);
+      } else {
+        const ai = axis === "x" ? 0 : axis === "y" ? 1 : 2;
+        o.mesh.v = o.mesh.v.map(v => { const nv = v.slice(); nv[ai] = round3(nv[ai] * ratio); return nv; });
+        o.mesh.size[ai] = round3(o.mesh.size[ai] * ratio);
+      }
+      break;
+  }
+}
+const AXIS_COLOR = { x: 0xff5b5b, y: 0x5be07a, z: 0x5b9bff };
+
+/* ================= 角＝一様拡縮 ／ 辺の中点＝1軸だけ拡縮 ================= */
+const resizeGroup = new THREE.Group();
+scene.add(resizeGroup);
+const resizeHintEl = document.getElementById("resizeHint");
+// ローカル軸の面中央のワールド座標（回転を考慮）
+function faceCenterWorld(o, axis, sign) {
+  const mesh = meshes[o.id];
+  const half = localFull(o)[axis] / 2;
+  const lp = new THREE.Vector3();
+  lp[axis] = sign * half;
+  return mesh.localToWorld(lp);
+}
+function axisWorldDir(o, axis) {
+  const mesh = meshes[o.id];
+  const v = new THREE.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? 1 : 0);
+  return v.applyQuaternion(mesh.quaternion).normalize();
+}
+function buildHandles(o) {
+  // 角（8個・白）＝一様拡縮
+  const box = getWorldBox(o);
+  const corners = [];
+  for (const sx of [box.min.x, box.max.x])
+    for (const sy of [box.min.y, box.max.y])
+      for (const sz of [box.min.z, box.max.z])
+        corners.push(new THREE.Vector3(sx, sy, sz));
+  for (const cp of corners) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    m.position.copy(cp);
+    m.userData = { handle: "corner" };
+    resizeGroup.add(m);
+  }
+  // 辺の中点（6個・軸色）＝1軸だけ拡縮
+  for (const axis of ["x", "y", "z"])
+    for (const sign of [1, -1]) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(3.0, 14, 10),
+        new THREE.MeshBasicMaterial({ color: AXIS_COLOR[axis] }));
+      m.position.copy(faceCenterWorld(o, axis, sign));
+      m.userData = { handle: "axis", axis, sign };
+      resizeGroup.add(m);
+    }
+}
+function showResize(o) {
+  hideResize();
+  selectedId = o.id; rebuildAll();
+  buildHandles(o);
+  const c = getWorldBox(o).getCenter(new THREE.Vector3());
+  resizeMode = { o, center: c };
+  resizeHintEl.style.display = "block";
+}
+function hideResize() {
+  while (resizeGroup.children.length) {
+    const c = resizeGroup.children.pop();
+    c.geometry.dispose(); c.material.dispose(); resizeGroup.remove(c);
+  }
+  resizeMode = false;
+  resizeDrag = null;
+  axisDrag = null;
+  resizeHintEl.style.display = "none";
+}
+function refreshResizeHandles() {
+  if (!resizeMode) return;
+  const o = resizeMode.o;
+  buildHandlesReposition(o);
+  resizeMode.center = getWorldBox(o).getCenter(new THREE.Vector3());
+}
+function buildHandlesReposition(o) {
+  const box = getWorldBox(o);
+  const corners = [];
+  for (const sx of [box.min.x, box.max.x])
+    for (const sy of [box.min.y, box.max.y])
+      for (const sz of [box.min.z, box.max.z])
+        corners.push(new THREE.Vector3(sx, sy, sz));
+  let ci = 0;
+  for (const h of resizeGroup.children) {
+    if (h.userData.handle === "corner") h.position.copy(corners[ci++]);
+    else if (h.userData.handle === "axis") h.position.copy(faceCenterWorld(o, h.userData.axis, h.userData.sign));
+  }
+}
+function distToCenter(e, center) {
+  const v = center.clone().project(camera);
+  const rect = renderer.domElement.getBoundingClientRect();
+  const sx = (v.x * 0.5 + 0.5) * rect.width + rect.left;
+  const sy = (-v.y * 0.5 + 0.5) * rect.height + rect.top;
+  return Math.hypot(e.clientX - sx, e.clientY - sy);
+}
+function rayToPlanePoint(e, point, normal) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  const hit = new THREE.Vector3();
+  return raycaster.ray.intersectPlane(plane, hit) ? hit : point.clone();
+}
+
+/* ================= 分解（合体・くり抜きを部品に戻す） ================= */
+function collectShapeLeaves(node, out) {
+  if (!node) return;
+  if (node.shape) { out.push(node.shape); return; }
+  collectShapeLeaves(node.a, out);
+  collectShapeLeaves(node.b, out);
+}
+function decompose(o) {
+  if (o.type !== "custom" || !o.recipe) { log(o.name + " は分解できません（読み込んだ形や単純な形は不可）", false); return; }
+  const leaves = [];
+  collectShapeLeaves(o.recipe, leaves);
+  if (leaves.length < 2) { log("分解できる部品がありません", false); return; }
+  snapshot();
+  suppressSnapshot = true;
+  const created = [];
+  try {
+    objects = objects.filter(x => x.id !== o.id);
+    for (const s of leaves) {
+      if (!DEFAULT_PARAMS[s.type]) continue;
+      const c = addObject(s.type, JSON.parse(JSON.stringify(s.params || {})),
+        { x: s.pos?.x, z: s.pos?.z, y: s.pos?.y, pts: s.pts });
+      if (s.rot) c.rot = { x: s.rot.x || 0, y: s.rot.y || 0, z: s.rot.z || 0 };
+      created.push(c);
+    }
+  } finally { suppressSnapshot = false; }
+  rebuildAll();
+  log(o.name + " を " + created.length + "個の部品に分解しました");
+}
+
+/* ================= スナップ＆整列ガイド ================= */
+let snapEnabled = true;
+const snapGroup = new THREE.Group();
+scene.add(snapGroup);
+function clearSnapGuides() {
+  while (snapGroup.children.length) {
+    const c = snapGroup.children.pop();
+    c.geometry.dispose(); c.material.dispose(); snapGroup.remove(c);
+  }
+}
+function addGuideLine(x1, z1, x2, z2) {
+  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 0.4, z1), new THREE.Vector3(x2, 0.4, z2)]);
+  snapGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xff5b9b })));
+}
+function snapMove(x, z, mover) {
+  clearSnapGuides();
+  if (!snapEnabled) return { x: round3(x), z: round3(z) };
+  const th = 2.2;
+  let sx = x, sz = z, gx = null, gz = null;
+  for (const o of objects) {
+    if (o.id === mover.id) continue;
+    const b = getWorldBox(o);
+    const c = b.getCenter(new THREE.Vector3());
+    for (const v of [c.x, b.min.x, b.max.x]) if (Math.abs(x - v) < th) { sx = v; gx = v; break; }
+    for (const v of [c.z, b.min.z, b.max.z]) if (Math.abs(z - v) < th) { sz = v; gz = v; break; }
+  }
+  if (gx === null) sx = Math.round(x); // 1mm グリッドに吸着
+  if (gz === null) sz = Math.round(z);
+  const half = PLATE / 2;
+  if (gx !== null) addGuideLine(sx, -half, sx, half);
+  if (gz !== null) addGuideLine(-half, sz, half, sz);
+  return { x: round3(sx), z: round3(sz) };
+}
+
+/* ================= 距離を測る ================= */
+let measureMode = false;
+let measurePts = [];
+const measureGroup = new THREE.Group();
+scene.add(measureGroup);
+function clearMeasure() {
+  while (measureGroup.children.length) {
+    const c = measureGroup.children.pop();
+    c.geometry.dispose(); c.material.dispose(); measureGroup.remove(c);
+  }
+  measureResult = null;
+}
+function measureDot(p) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1.7, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd54f, depthTest: false }));
+  m.position.copy(p);
+  measureGroup.add(m);
+}
+function startMeasure() {
+  if (sketchMode) cancelSketch();
+  hideResize();
+  measureMode = true;
+  measurePts = [];
+  clearMeasure();
+  document.getElementById("btnMeasure").classList.add("toggled");
+  hintEl.textContent = "📏 測りたい2点をクリック（ボタンをもう一度押すと終了）";
+  log("計測モード: 測りたい2点をクリックしてください");
+}
+function stopMeasure() {
+  measureMode = false;
+  document.getElementById("btnMeasure").classList.remove("toggled");
+  hintEl.textContent = "ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）";
+}
+function measurePick(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(Object.values(meshes));
+  let p = hits.length ? hits[0].point.clone() : null;
+  if (!p) { const g = new THREE.Vector3(); if (raycaster.ray.intersectPlane(groundPlane, g)) p = g; }
+  if (!p) return;
+  measurePts.push(p);
+  measureDot(p);
+  if (measurePts.length === 2) {
+    const [a, b] = measurePts;
+    const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+    measureGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd54f, depthTest: false })));
+    measureResult = { a: a.clone(), b: b.clone() };
+    log("距離 " + r1(a.distanceTo(b)) + " mm（高さの差" + r1(Math.abs(a.y - b.y)) + " ／ 水平距離" + r1(Math.hypot(a.x - b.x, a.z - b.z)) + "）");
+    measurePts = [];
+    stopMeasure();
+  }
+}
+
+/* ================= 並べる・整える ================= */
+function dropToPlate(o) { const b = getWorldBox(o); o.pos.y = round3(o.pos.y - b.min.y); }
+function dropAll() {
+  if (!objects.length) return log("形がありません", false);
+  snapshot(); objects.forEach(dropToPlate); rebuildAll(); log("すべてプレートに接地しました");
+}
+function arrayDuplicate(o, count, gap) {
+  count = Math.max(2, Math.min(50, count | 0));
+  const step = getWorldBox(o).getSize(new THREE.Vector3()).x + (gap == null ? 5 : gap);
+  snapshot(); suppressSnapshot = true;
+  const made = [];
+  try {
+    for (let i = 1; i < count; i++) {
+      const c = JSON.parse(JSON.stringify(o));
+      c.id = idCounter++; c.name = nextName(o.type);
+      c.pos.x = round3(c.pos.x + step * i);
+      objects.push(c); made.push(c);
+    }
+  } finally { suppressSnapshot = false; }
+  rebuildAll();
+  return made;
+}
+function mirrorObject(o) {
+  if (!["text", "sketch", "custom"].includes(o.type)) {
+    log(o.name + " は左右対称なので反転しても同じです", false); return null;
+  }
+  const tris = worldTris(o);
+  const cx = getWorldBox(o).getCenter(new THREE.Vector3()).x;
+  for (const t of tris) for (const v of t) v.x = 2 * cx - v.x;
+  fixWinding(tris);
+  snapshot();
+  const nu = makeCustomFromTris(tris, o.name, o.color);
+  objects = objects.filter(x => x.id !== o.id);
+  objects.push(nu); selectedId = nu.id;
+  rebuildAll();
+  return nu;
+}
+function alignRow() {
+  if (objects.length < 2) return log("2つ以上の形が必要です", false);
+  snapshot();
+  const list = objects.slice().sort((a, b) => a.pos.x - b.pos.x);
+  const placements = list.map(o => ({ o, w: getWorldBox(o).getSize(new THREE.Vector3()).x }));
+  const gap = 6;
+  const total = placements.reduce((a, p) => a + p.w, 0) + gap * (placements.length - 1);
+  let cursor = -total / 2;
+  for (const p of placements) { p.o.pos.x = round3(cursor + p.w / 2); p.o.pos.z = 0; cursor += p.w + gap; }
+  rebuildAll();
+  log("横一列に整列しました");
+}
+
+/* ================= 右クリックメニュー ================= */
+const ctxMenu = document.getElementById("ctxMenu");
+function hideCtx() { ctxMenu.style.display = "none"; }
+function nearestBase(mover) {
+  const others = objects.filter(x => x.id !== mover.id);
+  if (!others.length) return null;
+  const mc = getWorldBox(mover).getCenter(new THREE.Vector3());
+  let best = others[0], bd = Infinity;
+  for (const x of others) {
+    const c = getWorldBox(x).getCenter(new THREE.Vector3());
+    const d = Math.hypot(c.x - mc.x, c.z - mc.z);
+    if (d < bd) { bd = d; best = x; }
+  }
+  return best;
+}
+function showCtx(x, y, o) {
+  ctxMenu.innerHTML = "";
+  const add = (label, fn, disabled) => {
+    const it = document.createElement("div");
+    it.className = "item" + (disabled ? " disabled" : "");
+    it.textContent = label;
+    if (!disabled) it.onclick = () => { hideCtx(); fn(); };
+    ctxMenu.appendChild(it);
+  };
+  const sep = () => { const s = document.createElement("div"); s.className = "sep"; ctxMenu.appendChild(s); };
+  if (o) {
+    selectedId = o.id; rebuildAll();
+    add("🖐 つかんで移動", () => startCarry(o));
+    add("⤢ サイズ変更（角をドラッグ）", () => showResize(o));
+    sep();
+    add("📄 複製", () => { const m = duplicateObjects([o]); log(m[0].name + " を複製しました"); });
+    add("⬆ 最寄りの形の上に載せる", () => {
+      const b = nearestBase(o);
+      if (!b) return log("土台になる形がありません", false);
+      stackOn(o, b); log(o.name + " を " + b.name + " の上に載せました");
+    });
+    add("🎯 中央へ移動", () => { snapshot(); o.pos.x = 0; o.pos.z = 0; rebuildAll(); log(o.name + " を中央へ"); });
+    add("⬇ 床に接地", () => { snapshot(); dropToPlate(o); rebuildAll(); log(o.name + " を床に接地しました"); });
+    add("◀▶ 左右反転", () => { const r = mirrorObject(o); if (r) log(o.name + " を左右反転しました"); });
+    sep();
+    add("⟳ 90°回す（水平）", () => { snapshot(); o.rot.y = (o.rot.y + 90) % 360; rebuildAll(); log(o.name + " を水平に90°回しました"); });
+    add("⤾ 90°倒す（前後）", () => { snapshot(); const onP = isOnPlate(o); o.rot.x = (o.rot.x + 90) % 360; rebuildMesh(o); if (onP) o.pos.y = getWorldBox(o).getSize(new THREE.Vector3()).y / 2; rebuildAll(); log(o.name + " を前後に90°倒しました"); });
+    add("🔢 角度を指定して回転", () => {
+      const s = prompt("回転を入力（例: y90 で水平に90° ／ x45 で前後に45° ／ z30）", "y90");
+      if (!s) return;
+      const m = s.trim().toLowerCase().match(/([xyz])\s*(-?\d+(?:\.\d+)?)/);
+      if (!m) return log("読み取れませんでした。y90 のように入力してください", false);
+      snapshot();
+      const onP = isOnPlate(o);
+      o.rot[m[1]] = (o.rot[m[1]] + parseFloat(m[2])) % 360;
+      rebuildMesh(o);
+      if (onP) o.pos.y = getWorldBox(o).getSize(new THREE.Vector3()).y / 2;
+      rebuildAll();
+      log(o.name + " を " + m[1] + "軸で " + m[2] + "度 回しました");
+    });
+    add("🧩 分解する", () => decompose(o), !(o.type === "custom" && o.recipe));
+    sep();
+    add("🗑 削除", () => { deleteObjects([o]); log(o.name + " を削除しました"); });
+  } else {
+    add("🗑 全部消す", () => { if (objects.length && confirm("全部消しますか？")) { snapshot(); objects = []; selectedId = null; rebuildAll(); log("全部消しました"); } }, !objects.length);
+    add("↩ 元に戻す", undo);
+  }
+  ctxMenu.style.display = "block";
+  const mw = ctxMenu.offsetWidth, mh = ctxMenu.offsetHeight;
+  ctxMenu.style.left = Math.min(x, window.innerWidth - mw - 6) + "px";
+  ctxMenu.style.top = Math.min(y, window.innerHeight - mh - 6) + "px";
+}
+renderer.domElement.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  if (sketchMode || carryState) return;
+  const o = pickObjectAt(e);
+  showCtx(e.clientX, e.clientY, o);
+});
+document.addEventListener("pointerdown", e => {
+  if (!ctxMenu.contains(e.target)) hideCtx();
+}, true);
+
+/* ================= 共通ポインタ処理（つかみ移動・角ドラッグ） ================= */
+renderer.domElement.addEventListener("pointermove", e => {
+  lastPointer = { x: e.clientX, y: e.clientY };
+  if (longPressTimer && downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) cancelLongPress();
+  if (carryState) {
+    const hit = screenToGround(e, carryState.planeY);
+    if (hit) {
+      const s = snapMove(hit.x + carryState.offX, hit.z + carryState.offZ, carryState.o);
+      carryState.o.pos.x = s.x;
+      carryState.o.pos.z = s.z;
+      rebuildMesh(carryState.o);
+      renderProps();
+      updateDimReadout();
+    }
+    return;
+  }
+  if (axisDrag) {
+    const p = rayToPlanePoint(e, axisDrag.planePoint, axisDrag.planeNormal);
+    const proj = p.sub(axisDrag.startPoint).dot(axisDrag.axisWorld) * axisDrag.sign;
+    const newFull = axisDrag.startFull + proj * 2; // 中心固定で両側に広がる
+    const o = axisDrag.o, st = axisDrag.start;
+    o.params = JSON.parse(JSON.stringify(st.params));
+    if (st.mesh) o.mesh = JSON.parse(JSON.stringify(st.mesh));
+    if (st.recipe) o.recipe = JSON.parse(JSON.stringify(st.recipe));
+    if (st.recipeCenter) o.recipeCenter = { ...st.recipeCenter };
+    o.pos = { ...st.pos };
+    const onPlate = axisDrag.wasOnPlate;
+    try { setLocalFull(o, axisDrag.axis, newFull); } catch (err) { /* 複雑なレシピは無視 */ }
+    if (onPlate) o.pos.y = objHeight(o) / 2;
+    rebuildMesh(o);
+    refreshResizeHandles();
+    renderProps();
+    updateDimReadout();
+    return;
+  }
+  if (resizeDrag) {
+    const d = distToCenter(e, resizeDrag.center);
+    let factor = d / resizeDrag.startDist;
+    if (!(factor > 0.05)) factor = 0.05;
+    // 開始時の状態から絶対倍率で作り直す
+    const o = resizeDrag.o;
+    const st = resizeDrag.start;
+    o.params = JSON.parse(JSON.stringify(st.params));
+    if (st.mesh) o.mesh = JSON.parse(JSON.stringify(st.mesh));
+    if (st.recipe) o.recipe = JSON.parse(JSON.stringify(st.recipe));
+    if (st.recipeCenter) o.recipeCenter = { ...st.recipeCenter };
+    if (st.pts) o.pts = JSON.parse(JSON.stringify(st.pts));
+    o.pos = { ...st.pos };
+    try { scaleObject(o, factor); } catch (err) { /* レシピが複雑な場合は無視 */ }
+    rebuildMesh(o);
+    refreshResizeHandles();
+    renderProps();
+    updateDimReadout();
+  }
+});
+renderer.domElement.addEventListener("pointerdown", e => {
+  if (carryState) { // 移動中のクリックで確定
+    e.preventDefault();
+    dropCarry();
+    return;
+  }
+  if (resizeMode) {
+    // ハンドルを掴んだか判定
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(resizeGroup.children);
+    if (hits.length) {
+      const o = resizeMode.o;
+      const hd = hits[0].object.userData;
+      const startState = {
+        params: JSON.parse(JSON.stringify(o.params)),
+        mesh: o.mesh ? JSON.parse(JSON.stringify(o.mesh)) : null,
+        recipe: o.recipe ? JSON.parse(JSON.stringify(o.recipe)) : null,
+        recipeCenter: o.recipeCenter ? { ...o.recipeCenter } : null,
+        pts: o.pts ? JSON.parse(JSON.stringify(o.pts)) : null,
+        pos: { ...o.pos },
+      };
+      snapshot();
+      if (hd.handle === "axis") {
+        const planeNormal = camera.getWorldDirection(new THREE.Vector3());
+        const planePoint = hits[0].object.position.clone();
+        axisDrag = {
+          o, axis: hd.axis, sign: hd.sign,
+          axisWorld: axisWorldDir(o, hd.axis),
+          startFull: localFull(o)[hd.axis],
+          planeNormal, planePoint,
+          startPoint: rayToPlanePoint(e, planePoint, planeNormal),
+          wasOnPlate: isOnPlate(o),
+          start: startState,
+        };
+      } else {
+        resizeDrag = {
+          o, center: resizeMode.center,
+          startDist: Math.max(6, distToCenter(e, resizeMode.center)),
+          start: startState,
+        };
+      }
+      controls.enabled = false;
+      e.preventDefault();
+    } else if (!pickObjectAt(e) || pickObjectAt(e).id !== resizeMode.o.id) {
+      // 空白や別の形をクリックしたらサイズ変更モード終了
+      hideResize();
+      controls.enabled = true;
+    }
+  }
+}, true);
+window.addEventListener("pointerup", () => {
+  cancelLongPress();
+  if (resizeDrag) { resizeDrag = null; controls.enabled = true; }
+  if (axisDrag) { axisDrag = null; controls.enabled = true; }
+});
+
+/* ================= チャットUI ================= */
+const chatMsgs = document.getElementById("chatMsgs");
+function addBubble(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.textContent = text;
+  chatMsgs.appendChild(div);
+  chatMsgs.scrollTop = chatMsgs.scrollHeight;
+  return div;
+}
+function log(msg, ok = true) {
+  const div = addBubble("sys", (ok ? "✔ " : "✖ ") + msg);
+  div.classList.add(ok ? "ok" : "ng");
+}
+
+/* ================= 自然言語コマンド（簡易モード＝正規表現パーサ） ================= */
+function toHalfWidth(s) {
+  return s.replace(/[０-９ａ-ｚＡ-Ｚ．～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+          .replace(/[×✕Ｘｘ]/g, "x")
+          .replace(/、/g, " ").replace(/　/g, " ");
+}
+
+const SHAPE_WORDS = [
+  [/角丸|丸角/, "roundbox"],
+  [/立方体|キューブ/, "box", "cube"],
+  [/箱|直方体|ボックス/, "box"],
+  [/かまぼこ|半円柱|トンネル/, "halfcyl"],
+  [/ドーム|半球/, "dome"],
+  [/円柱|シリンダー|丸棒|棒/, "cylinder"],
+  [/球|ボール|玉/, "sphere"],
+  [/円錐|コーン|三角錐/, "cone"],
+  [/筒|パイプ|チューブ|リング|ドーナツ/, "tube"],
+  [/板|プレート|台/, "plate"],
+];
+
+const COLOR_WORDS = {
+  "赤": "#e53935", "青": "#1e88e5", "緑": "#43a047", "黄色": "#fdd835", "黄": "#fdd835",
+  "オレンジ": "#fb8c00", "橙": "#fb8c00", "紫": "#8e24aa", "ピンク": "#ec407a",
+  "白": "#f5f5f5", "黒": "#212121", "グレー": "#9e9e9e", "灰色": "#9e9e9e",
+  "水色": "#4dd0e1", "茶色": "#8d6e63", "茶": "#8d6e63", "金": "#d4af37", "銀": "#c0c0c0",
+};
+
+function num(m) { return m !== undefined && m !== null ? parseFloat(m) : undefined; }
+
+function parseDims(t) {
+  const d = {};
+  const grab = (re) => { const m = t.match(re); return m ? parseFloat(m[1]) : undefined; };
+  d.w = grab(/(?:幅|横幅|横)\s*(\d+(?:\.\d+)?)/);
+  d.d = grab(/(?:奥行き|奥行|縦)\s*(\d+(?:\.\d+)?)/);
+  d.h = grab(/(?:高さ|厚み|厚さ)\s*(\d+(?:\.\d+)?)/);
+  d.len = grab(/長さ\s*(\d+(?:\.\d+)?)/);
+  d.r = grab(/半径\s*(\d+(?:\.\d+)?)/);
+  const dia = grab(/直径\s*(\d+(?:\.\d+)?)/);
+  if (dia !== undefined) d.r = dia / 2;
+  const ro = grab(/(?:外径|外側)\s*(\d+(?:\.\d+)?)/);
+  if (ro !== undefined) d.ro = ro / 2;
+  const ri = grab(/(?:内径|内側)\s*(\d+(?:\.\d+)?)/);
+  if (ri !== undefined) d.ri = ri / 2;
+  d.rad = grab(/(?:丸み|角の丸さ)\s*(\d+(?:\.\d+)?)/);
+  d.side = grab(/(?:一辺|1辺|サイズ|大きさ)\s*(\d+(?:\.\d+)?)/);
+  const xyz = t.match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/);
+  if (xyz) { d.w = +xyz[1]; d.d = +xyz[2]; d.h = +xyz[3]; }
+  return d;
+}
+
+function findShapeTypeIn(s) {
+  for (const [re, type] of SHAPE_WORDS) if (re.test(s)) return type;
+  return null;
+}
+
+function findOneByPhrase(s) {
+  if (!s) return null;
+  s = s.trim();
+  const byName = objects.slice().sort((a, b) => b.name.length - a.name.length)
+    .find(o => s.includes(o.name));
+  if (byName) return byName;
+  const ty = findShapeTypeIn(s);
+  if (ty) {
+    const arr = objects.filter(o => o.type === ty);
+    if (arr.length) return arr[arr.length - 1];
+  }
+  return null;
+}
+
+function findTargets(t) {
+  if (/全部|すべて|全て|みんな/.test(t)) return objects.slice();
+  const byName = objects.slice().sort((a, b) => b.name.length - a.name.length)
+    .find(o => t.includes(o.name));
+  if (byName) return [byName];
+  for (const [re, type] of SHAPE_WORDS) {
+    if (re.test(t)) {
+      const ofType = objects.filter(o => o.type === type);
+      if (ofType.length) return [ofType[ofType.length - 1]];
+    }
+  }
+  const sel = objects.find(o => o.id === selectedId);
+  if (sel) return [sel];
+  if (objects.length) return [objects[objects.length - 1]];
+  return [];
+}
+
+function createFromText(t, shapePhrase) {
+  const type = findShapeTypeIn(shapePhrase !== undefined ? shapePhrase : t);
+  if (!type) return null;
+  const dims = parseDims(t);
+  const params = {};
+  const isCube = /立方体|キューブ/.test(shapePhrase !== undefined ? shapePhrase : t);
+  if (type === "box" || type === "plate" || type === "roundbox") {
+    if (isCube || dims.side !== undefined) {
+      const s = dims.side ?? dims.w ?? dims.h ?? 20;
+      params.w = params.d = params.h = s;
+    }
+    if (dims.w !== undefined) params.w = dims.w;
+    if (dims.d !== undefined) params.d = dims.d;
+    if (dims.h !== undefined) params.h = dims.h;
+    if (type === "roundbox" && dims.rad !== undefined) params.rad = dims.rad;
+  } else if (type === "cylinder" || type === "cone") {
+    if (dims.r !== undefined) params.r = dims.r;
+    if (dims.side !== undefined) params.r = dims.side / 2;
+    if (dims.h !== undefined) params.h = dims.h;
+    if (dims.len !== undefined) params.h = dims.len;
+  } else if (type === "sphere" || type === "dome") {
+    if (dims.r !== undefined) params.r = dims.r;
+    if (dims.side !== undefined) params.r = dims.side / 2;
+    if (dims.h !== undefined) params.r = dims.h;
+  } else if (type === "halfcyl") {
+    if (dims.r !== undefined) params.r = dims.r;
+    if (dims.h !== undefined) params.r = dims.h;
+    if (dims.len !== undefined) params.len = dims.len;
+    if (dims.d !== undefined) params.len = dims.d;
+  } else if (type === "tube") {
+    if (dims.ro !== undefined) params.ro = dims.ro;
+    if (dims.r !== undefined) params.ro = dims.r;
+    if (dims.ri !== undefined) params.ri = dims.ri;
+    if (dims.h !== undefined) params.h = dims.h;
+  }
+  let color;
+  for (const [word, hex] of Object.entries(COLOR_WORDS)) {
+    if (t.includes(word)) { color = hex; break; }
+  }
+  return addObject(type, params, { color });
+}
+
+function nameList(arr) { return arr.map(o => o.name).join("、"); }
+
+function runCommand(raw) {
+  const t = toHalfWidth(raw.trim());
+  if (!t) return;
+
+  try {
+    if (/元に戻|取り消|アンドゥ|やっぱりやめ/.test(t)) return undo();
+    if (/やり直|リドゥ/.test(t)) return redo();
+    if (/ヘルプ|使い方/.test(t)) return log("左の「指示の例」を参考にしてください。ボタン操作でも同じことができます");
+
+    if (/(曲線|自由な?線|スケッチ|フリーハンド|好きな形)/.test(t) && /(描|書|かき|かけ|モード|始め|やりたい|たい)/.test(t)) {
+      startSketch();
+      return;
+    }
+
+    if (/(全部|すべて|全て).{0,4}(消|削除|クリア)/.test(t)) {
+      if (!objects.length) return log("何もありません", false);
+      snapshot(); objects = []; selectedId = null; rebuildAll();
+      return log("全部消しました");
+    }
+
+    // --- くり抜き・穴あけ ---
+    if (/くり抜|穴(を|も)?(開け|あけ|空け)|穴あけ/.test(t)) {
+      if (!objects.length) return log("まず形を作ってください", false);
+      let target = null, tool = null;
+      let m = t.match(/(.+?)から(.+?)を?(?:くり抜|抜い)/);
+      if (m) { target = findOneByPhrase(m[1]); tool = findOneByPhrase(m[2]); }
+      if (!tool) {
+        m = t.match(/(.+?)で(?:(.+?)(?:を|に|の))?(?:くり抜|穴)/);
+        if (m) { tool = findOneByPhrase(m[1]); if (m[2]) target = target || findOneByPhrase(m[2]); }
+      }
+      if (!target) {
+        m = t.match(/(.+?)(?:に|の)(?:真ん中|中央)?(?:に)?穴/);
+        if (m) target = findOneByPhrase(m[1]);
+      }
+      const dims = parseDims(t);
+      const holeR = dims.r;
+      const squareHole = /四角(い)?穴|角穴/.test(t);
+      const sel = objects.find(o => o.id === selectedId);
+      if (!tool && holeR === undefined && !squareHole && sel && overlapping(sel).length) tool = sel;
+      if (tool) {
+        if (!target) target = bestOverlap(tool) || (sel && sel.id !== tool.id ? sel : null) ||
+          objects.filter(o => o.id !== tool.id).pop();
+        if (!target) return log("くり抜く相手の形がありません", false);
+        if (target.id === tool.id) return log("同じ形同士はくり抜けません", false);
+        if (!getWorldBox(tool).intersectsBox(getWorldBox(target))) {
+          return log(tool.name + " と " + target.name + " が重なっていません。重ねてからやり直してください", false);
+        }
+        const toolName = tool.name;
+        const res = doSubtract(target, tool);
+        if (res) log(toolName + " で " + res.name + " をくり抜きました");
+        return;
+      }
+      if (holeR !== undefined || squareHole) {
+        target = target || sel || objects[objects.length - 1];
+        if (!target) return log("穴を開ける形がありません", false);
+        if (squareHole) {
+          const side = dims.w ?? dims.side ?? 10;
+          const depth = dims.d ?? side;
+          const box = getWorldBox(target);
+          const c = box.getCenter(new THREE.Vector3());
+          const hh = (box.max.y - box.min.y) + 4;
+          const g = new THREE.BoxGeometry(side, hh, depth);
+          const mm = new THREE.Mesh(g);
+          mm.position.copy(c);
+          mm.updateMatrixWorld(true);
+          const rec = { shape: { type: "box", params: { w: side, d: depth, h: round3(hh) }, pos: { x: round3(c.x), y: round3(c.y), z: round3(c.z) }, rot: { x: 0, y: 0, z: 0 } } };
+          doSubtractWithTris(target, trisFromTempMesh(mm), rec, target.name + " に四角い貫通穴を開けました");
+        } else {
+          const tool2 = makeTempCylinderTool(target, holeR);
+          doSubtractWithTris(target, trisFromTempMesh(tool2.mesh), tool2.recipe, target.name + " の真ん中に貫通穴を開けました");
+        }
+        return;
+      }
+      return log("穴のサイズ（例: 直径5の穴）を言うか、くり抜きたい形に別の形を重ねて選択してから「くり抜いて」と言ってください", false);
+    }
+
+    // --- 合体 ---
+    if (/(合体|くっつけ|結合|ひとつに|一つに|1つに)/.test(t)) {
+      let list = [];
+      const m = t.match(/(.+?)と(.+?)を?(?:くっつけ|合体|結合|ひとつ|一つ|1つ)/);
+      if (m) {
+        const a = findOneByPhrase(m[1]), b = findOneByPhrase(m[2]);
+        if (a && b && a.id !== b.id) list = [a, b];
+      }
+      if (!list.length) {
+        const sel = objects.find(o => o.id === selectedId);
+        if (sel) {
+          const ov = overlapping(sel);
+          if (ov.length) list = [sel, ...ov];
+        }
+      }
+      if (!list.length && objects.length === 2) list = objects.slice();
+      if (list.length < 2) return log("合体させる形を重ねて選択するか、「箱1と円柱1をくっつけて」のように言ってください", false);
+      const names = nameList(list);
+      const res = doUnion(list);
+      if (res) log(names + " を合体して " + res.name + " にしました");
+      return;
+    }
+
+    // --- 上に載せる ---
+    if (/の上に(載せ|乗せ|のせ|置い|おい)|(載せ|乗せ|のせ)て/.test(t)) {
+      if (objects.length < 1) return log("まず形を作ってください", false);
+      let mover = null, base = null;
+      let m = t.match(/(.+?)を(.+?)の上に/);
+      if (m) {
+        base = findOneByPhrase(m[2]);
+        mover = findOneByPhrase(m[1]);
+        if (!mover && findShapeTypeIn(m[1])) mover = createFromText(t, m[1]);
+      } else {
+        m = t.match(/(.+?)の上に/);
+        if (m) base = findOneByPhrase(m[1]);
+        mover = objects.find(o => o.id === selectedId) || null;
+      }
+      if (!base) {
+        const cands = objects.filter(o => !mover || o.id !== mover.id);
+        base = cands[cands.length - 1];
+      }
+      if (!mover) {
+        const cands = objects.filter(o => o.id !== base.id);
+        mover = objects.find(o => o.id === selectedId && o.id !== base.id) || cands[cands.length - 1];
+      }
+      if (!mover || !base) return log("載せる形と土台の形の2つが必要です", false);
+      if (mover.id === base.id) return log("同じ形の上には載せられません", false);
+      stackOn(mover, base);
+      return log(mover.name + " を " + base.name + " の上に載せました");
+    }
+
+    // --- 角を丸くする ---
+    if (/(角|かど|カド)を?丸/.test(t)) {
+      const targets = findTargets(t).filter(o => o.type === "box" || o.type === "plate" || o.type === "roundbox");
+      if (!targets.length) return log("角を丸くできるのは箱・板だけです", false);
+      snapshot();
+      const dims = parseDims(t);
+      for (const o of targets) {
+        o.type = "roundbox";
+        o.params.rad = dims.rad ?? dims.r ?? Math.min(o.params.w, o.params.d) / 6;
+      }
+      rebuildAll();
+      return log(nameList(targets) + " の角を丸くしました");
+    }
+
+    if (/(消して|削除|消す|いらない|除去)/.test(t)) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("削除する形がありません", false);
+      deleteObjects(targets);
+      return log(nameList(targets) + " を削除しました");
+    }
+
+    if (/コピー|複製|もう(1|一)つ|増やして/.test(t)) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("コピーする形がありません", false);
+      const made = duplicateObjects(targets);
+      return log(nameList(made) + " を作りました（コピー）");
+    }
+
+    for (const [word, hex] of Object.entries(COLOR_WORDS)) {
+      if (new RegExp(word + "(色)?(に|く)").test(t)) {
+        const targets = findTargets(t);
+        if (!targets.length) return log("色を変える形がありません", false);
+        snapshot();
+        targets.forEach(o => { o.color = hex; });
+        rebuildAll();
+        return log(nameList(targets) + " を" + word + "にしました");
+      }
+    }
+
+    const mv = t.match(/(右|左|手前|前|奥|後ろ|上|下)(?:に|へ)?\s*(\d+(?:\.\d+)?)?\s*(?:mm|ミリ)?\s*(?:動か|移動|ずら|寄せ|上げ|下げ)/);
+    if (mv || (/(?:動かして|移動して|ずらして)/.test(t) && /(右|左|手前|前|奥|後ろ|上|下)/.test(t))) {
+      const m = mv || [null, t.match(/(右|左|手前|前|奥|後ろ|上|下)/)[1], (t.match(/(\d+(?:\.\d+)?)/) || [])[1]];
+      const dir = m[1];
+      const dist = num(m[2]) ?? 10;
+      const targets = findTargets(t);
+      if (!targets.length) return log("動かす形がありません", false);
+      snapshot();
+      const delta = { "右": ["x", 1], "左": ["x", -1], "手前": ["z", 1], "前": ["z", 1], "奥": ["z", -1], "後ろ": ["z", -1], "上": ["y", 1], "下": ["y", -1] }[dir];
+      targets.forEach(o => {
+        o.pos[delta[0]] += dist * delta[1];
+        if (delta[0] === "y" && o.pos.y < objHeight(o) / 2) o.pos.y = objHeight(o) / 2;
+      });
+      rebuildAll();
+      return log(nameList(targets) + " を" + dir + "に " + dist + "mm 動かしました");
+    }
+
+    if (/(真ん中|中央|センター)(に|へ)/.test(t)) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("動かす形がありません", false);
+      snapshot();
+      targets.forEach(o => { o.pos.x = 0; o.pos.z = 0; });
+      rebuildAll();
+      return log(nameList(targets) + " を中央に移動しました");
+    }
+
+    const rot = t.match(/(?:(x|y|z)軸(?:で|に|を)?)?\s*(\d+(?:\.\d+)?)?\s*度?\s*(?:回して|回転|回す|傾け|倒し)/);
+    if (rot && /(回|傾|倒)/.test(t)) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("回す形がありません", false);
+      const axis = rot[1] || (/(倒し|傾け|横に)/.test(t) ? "x" : "y");
+      let deg = num(rot[2]) ?? 90;
+      if (/(反対|逆|マイナス|左)/.test(t)) deg = -deg;
+      snapshot();
+      targets.forEach(o => { o.rot[axis] = (o.rot[axis] + deg) % 360; });
+      rebuildAll();
+      return log(nameList(targets) + " を" + axis + "軸で " + deg + "度 回しました");
+    }
+
+    // --- 寸法を◯◯に（customは設計レシピを編集して作り直し＝穴は丸のまま） ---
+    const rs = t.match(/(幅|横幅|横|奥行き|奥行|縦|高さ|厚み|厚さ|長さ|半径|直径|内径|外径|一辺|大きさ|サイズ|丸み)\s*を?\s*(?:だけ)?\s*(\d+(?:\.\d+)?)\s*(?:mm|ミリ)?\s*に/);
+    if (rs) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("変更する形がありません", false);
+      snapshot();
+      const key = rs[1], val = parseFloat(rs[2]);
+      let applied = false;
+      for (const o of targets) {
+        const onPlate = isOnPlate(o);
+        if (o.type === "custom" && o.recipe) {
+          // 土台となる形の寸法だけを変え、穴（ツール）はそのままにして作り直す
+          const base = primaryShapeNode(o.recipe);
+          if (base) {
+            const p = base.shape.params;
+            const set = (k, v) => { if (k in p) { p[k] = v; applied = true; } };
+            if (/幅|横/.test(key)) set("w", val);
+            else if (/奥行|縦/.test(key)) set("d", val);
+            else if (/高さ|厚み|厚さ/.test(key)) { set("h", val); set("r", val); }
+            else if (key === "長さ") { set("len", val); set("h", val); }
+            else if (key === "半径") { set("r", val); set("ro", val); }
+            else if (key === "直径") { set("r", val / 2); set("ro", val / 2); }
+            if (applied) {
+              try { rebuildFromRecipe(o); }
+              catch (err) { console.error(err); return log("作り直しに失敗しました: " + err.message, false); }
+            }
+          }
+          keepOnPlate(o, onPlate);
+          continue;
+        }
+        const p = o.params;
+        const set = (k, v) => { if (k in p) { p[k] = v; applied = true; } };
+        if (/幅|横/.test(key)) set("w", val);
+        else if (/奥行|縦/.test(key)) set("d", val);
+        else if (/高さ|厚み|厚さ/.test(key)) { set("h", val); set("r", val); }
+        else if (key === "長さ") { set("len", val); if (!("len" in p)) set("h", val); }
+        else if (key === "半径") { set("r", val); set("ro", val); }
+        else if (key === "直径") { set("r", val / 2); set("ro", val / 2); }
+        else if (key === "内径") set("ri", val / 2);
+        else if (key === "外径") set("ro", val / 2);
+        else if (key === "丸み") set("rad", val);
+        else if (/一辺|大きさ|サイズ/.test(key)) { set("w", val); set("d", val); set("h", val); set("r", val / 2); }
+        keepOnPlate(o, onPlate);
+      }
+      if (!applied) return log("その寸法はこの形にはありません", false);
+      rebuildAll();
+      return log(nameList(targets) + " の" + key + "を " + val + "mm にしました（穴の形は保っています）");
+    }
+
+    let k = null;
+    const times = t.match(/(\d+(?:\.\d+)?)\s*倍/);
+    if (times) k = parseFloat(times[1]);
+    else if (/半分/.test(t)) k = 0.5;
+    else if (/(ちょっと|少し|やや).{0,4}大き/.test(t)) k = 1.1;
+    else if (/(ちょっと|少し|やや).{0,4}小さ/.test(t)) k = 0.9;
+    else if (/大きく/.test(t)) k = 1.3;
+    else if (/小さく/.test(t)) k = 0.75;
+    if (k !== null && !(findShapeTypeIn(t) && /(作|追加|置|出)/.test(t))) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("大きさを変える形がありません", false);
+      snapshot();
+      targets.forEach(o => scaleObject(o, k));
+      rebuildAll();
+      return log(nameList(targets) + " を " + k + "倍にしました");
+    }
+
+    if (/選択|選んで/.test(t)) {
+      const targets = findTargets(t);
+      if (!targets.length) return log("選択できる形がありません", false);
+      selectedId = targets[0].id;
+      rebuildAll();
+      return log(targets[0].name + " を選択しました");
+    }
+
+    if (findShapeTypeIn(t)) {
+      const o = createFromText(t);
+      if (o) {
+        const dimStr = Object.entries(o.params).map(([kk, vv]) => (PARAM_LABEL[kk] || kk) + vv).join(" ");
+        return log(o.name + " を作りました（" + dimStr + " mm）");
+      }
+    }
+
+    log("うまく理解できませんでした。⚙からAPIキーを設定するとAIが柔軟に理解できるようになります", false);
+  } catch (err) {
+    console.error(err);
+    log("エラーが起きました: " + err.message, false);
+  }
+}
+
+/* ================= AIアシスタント（Claude API） ================= */
+let settings = {};
+try { settings = JSON.parse(localStorage.getItem("kantanCadAI") || "{}"); } catch (e) { settings = {}; }
+settings.model = settings.model || "claude-opus-4-8";
+let chatHistory = []; // {role, content} APIへ送る履歴（テキストのみ）
+
+const SYSTEM_PROMPT = `あなたは3Dプリンター用CADアプリ「かんたんCAD」に組み込まれたAIアシスタントです。相手はCAD初心者の日本人ユーザーです。
+
+役割:
+- 3Dプリントする物の設計相談・アイデア出し・アドバイスに日本語で答える（簡潔に、3〜6文程度）
+- モデルの作成・修正を頼まれたら、返答の最後に \`\`\`ops コードブロックでJSON配列を1つ出力する（操作が不要なら出力しない）
+
+座標系と単位:
+- 単位はmm。ビルドプレートは256×256mm、原点はプレート中央
+- x=左右(+右)、y=高さ(+上)、z=前後(+手前)
+- posは形の中心座標。プレートの上に置くには pos.y = 高さ/2（createでposのyを省略すると自動でプレート上に置かれる）
+
+形の種類とparams:
+- box/plate: {w,d,h}（幅・奥行・高さ）
+- roundbox: {w,d,h,rad}（radは角の丸み半径）
+- cylinder/cone: {r,h}
+- sphere/dome: {r}
+- tube: {ro,ri,h}（外半径・内半径・高さの穴あき筒）
+- halfcyl: {r,len}（かまぼこ型）
+- text: 立体文字。params {size,h(厚み)}、さらに text（文字列）と font（helvetiker/helvetiker_bold/optimer/gentilis/droid）。上から読める向きで寝ている。板に載せてunionで浮き文字、subtractで彫り文字にできる。日本語は出せないため英数字を勧める
+- custom: 加工済みメッシュ。paramsは無いが、recipe（設計手順）があれば作り直せる
+
+recipe（重要）:
+くり抜き・合体で作った形はrecipeを持つ。形式:
+  {"shape":{"type":"box","params":{...},"pos":{...},"rot":{...}}}
+  または {"op":"subtract"|"union","a":<node>,"b":<node>}
+寸法変更の依頼ではrecipeを編集してrebuildするのが正しい。例えば「厚みだけ薄く」なら土台shapeのhだけ変え、穴の円柱ツールはそのままにすれば穴は真円のまま保たれる（ツールの円柱は上下に貫通するよう長め(h+4程度)にする）。非一様な変形をscaleで行うと丸穴が楕円になるので絶対にしない。
+
+ops一覧（JSON配列で出力）:
+- {"op":"create","type":"box","params":{"w":30,"d":20,"h":10},"pos":{"x":0,"z":0},"color":"#4f8ef7","name":"任意"}
+- 文字を作る例: {"op":"create","type":"text","text":"HELLO","font":"helvetiker_bold","params":{"size":12,"h":3},"pos":{"x":0,"z":0},"name":"文字1"}
+- {"op":"decompose","target":"名前"} 合体/くり抜きした形を部品に分解する
+- {"op":"array","target":"名前","count":3,"gap":5} 横に等間隔で並べて複製 / {"op":"mirror","target":"名前"} 左右反転(text/sketch/customのみ有効) / {"op":"drop","target":"名前"} 床に接地("*"で全部) / {"op":"align_row"} 全部を横一列に整列
+- {"op":"modify","target":"名前","params":{...},"pos":{...},"rot":{...},"color":"...","name":"..."} 一部だけ指定可。customのparamsは変更不可（rebuildを使う）
+- {"op":"scale","target":"名前","factor":1.5} 等倍拡縮（丸穴は丸のまま）
+- {"op":"hole","target":"名前","d":5,"x":0,"z":0} 上から垂直の貫通丸穴。x,zはターゲット中心からのオフセットmm
+- {"op":"subtract","target":"残す形","tool":"型に使う形"} toolでtargetをくり抜く（toolは消える）
+- {"op":"union","targets":["名前1","名前2"]}
+- {"op":"stack","mover":"載せる形","base":"土台の形"}
+- {"op":"duplicate","target":"名前"}
+- {"op":"delete","target":"名前"} "*"で全削除
+- {"op":"rebuild","target":"名前","recipe":<recipe全体>} customを新しいrecipeで作り直す
+- {"op":"select","target":"名前"}
+
+ルール:
+- targetには<scene>内のnameを正確に使う
+- 毎ターン最新のシーンが<scene>タグで渡される。過去の会話中の状態ではなく最新のsceneを信じる
+- 相談や質問だけならopsを出さず会話で答える
+- opsを出すときも、何をするか一言で説明する
+- 3Dプリントの実用知識（最小肉厚0.8mm以上、45度を超えるオーバーハングはサポート必要、プレート接地面を広く、など）を踏まえて助言する`;
+
+function sceneJSON() {
+  return objects.map(o => {
+    const e = { name: o.name, type: o.type, params: o.params, pos: o.pos, rot: o.rot, color: o.color };
+    if (o.id === selectedId) e.selected = true;
+    if (o.type === "custom") {
+      e.size = o.mesh.size;
+      if (o.recipe) e.recipe = o.recipe;
+    }
+    if (o.pts) e.pts = o.pts;
+    return e;
+  });
+}
+
+function parseOpsFromText(text) {
+  const m = text.match(/```ops\s*([\s\S]*?)```/);
+  if (!m) return null;
+  return JSON.parse(m[1]);
+}
+
+/* ops実行（AIから／テストから呼ばれる） */
+function findByNameStrict(name) {
+  return objects.find(o => o.name === name) || objects.find(o => o.name.includes(name) || name.includes(o.name)) || null;
+}
+
+function executeOp(op) {
+  const need = (name) => {
+    const o = findByNameStrict(name);
+    if (!o) throw new Error("「" + name + "」が見つかりません");
+    return o;
+  };
+  switch (op.op) {
+    case "create": {
+      if (!DEFAULT_PARAMS[op.type]) throw new Error("不明な形: " + op.type);
+      const o = addObject(op.type, op.params || {}, {
+        x: op.pos?.x, z: op.pos?.z, y: op.pos?.y, color: op.color, pts: op.pts,
+        text: op.text, font: op.font,
+      });
+      if (op.name) o.name = op.name;
+      if (op.rot) o.rot = { x: op.rot.x || 0, y: op.rot.y || 0, z: op.rot.z || 0 };
+      return o.name + " を作成";
+    }
+    case "modify": {
+      const o = need(op.target);
+      const onPlate = isOnPlate(o);
+      if (op.params) {
+        if (o.type === "custom") throw new Error(o.name + " は加工済みの形なのでrebuildを使ってください");
+        Object.assign(o.params, op.params);
+        keepOnPlate(o, onPlate);
+      }
+      if (op.pos) Object.assign(o.pos, op.pos);
+      if (op.rot) Object.assign(o.rot, op.rot);
+      if (op.color) o.color = op.color;
+      if (op.name) o.name = op.name;
+      return o.name + " を変更";
+    }
+    case "scale": {
+      const o = need(op.target);
+      scaleObject(o, op.factor);
+      return o.name + " を " + op.factor + "倍";
+    }
+    case "hole": {
+      const o = need(op.target);
+      const tool = makeTempCylinderTool(o, (op.d || 5) / 2, op.x || 0, op.z || 0);
+      const res = doSubtractWithTris(o, trisFromTempMesh(tool.mesh), tool.recipe, null);
+      if (!res) throw new Error("穴あけに失敗");
+      return res.name + " に直径" + (op.d || 5) + "mmの穴";
+    }
+    case "subtract": {
+      const target = need(op.target), tool = need(op.tool);
+      const res = doSubtract(target, tool);
+      if (!res) throw new Error("くり抜きに失敗");
+      return res.name + " をくり抜き加工";
+    }
+    case "union": {
+      const list = (op.targets || []).map(need);
+      if (list.length < 2) throw new Error("unionには2つ以上必要");
+      const res = doUnion(list);
+      if (!res) throw new Error("合体に失敗");
+      return res.name + " に合体";
+    }
+    case "stack": {
+      const mover = need(op.mover), base = need(op.base);
+      stackOn(mover, base);
+      return mover.name + " を " + base.name + " の上へ";
+    }
+    case "duplicate": {
+      const o = need(op.target);
+      const made = duplicateObjects([o]);
+      return made[0].name + " を複製";
+    }
+    case "delete": {
+      if (op.target === "*") { objects = []; selectedId = null; return "全部削除"; }
+      const o = need(op.target);
+      deleteObjects([o]);
+      return o.name + " を削除";
+    }
+    case "rebuild": {
+      const o = need(op.target);
+      if (o.type !== "custom") throw new Error("rebuildはcustomのみ");
+      if (!op.recipe) throw new Error("recipeがありません");
+      o.recipe = op.recipe;
+      rebuildFromRecipe(o);
+      return o.name + " を設計し直し";
+    }
+    case "select": {
+      const o = need(op.target);
+      selectedId = o.id;
+      return o.name + " を選択";
+    }
+    case "decompose": {
+      const o = need(op.target);
+      decompose(o);
+      return o.name + " を分解";
+    }
+    case "array": {
+      const o = need(op.target);
+      const made = arrayDuplicate(o, op.count || 3, op.gap);
+      return o.name + " を " + (made.length + 1) + "個並べて複製";
+    }
+    case "mirror": {
+      const o = need(op.target);
+      if (!mirrorObject(o)) throw new Error("この形は左右対称で反転できません");
+      return o.name + " を左右反転";
+    }
+    case "drop": {
+      if (op.target === "*") { objects.forEach(dropToPlate); return "全部を床に接地"; }
+      const o = need(op.target); dropToPlate(o); return o.name + " を床に接地";
+    }
+    case "align_row": { alignRow(); return "横一列に整列"; }
+    default:
+      throw new Error("不明な操作: " + op.op);
+  }
+}
+
+function executeOps(ops) {
+  if (!Array.isArray(ops)) throw new Error("ops形式エラー");
+  const results = [];
+  snapshot();
+  suppressSnapshot = true;
+  try {
+    for (const op of ops) results.push(executeOp(op));
+  } finally {
+    suppressSnapshot = false;
+  }
+  rebuildAll();
+  ensureFontsForObjects();
+  return results;
+}
+
+async function callClaude(userText) {
+  const msgs = chatHistory.slice(-16).map(m => ({ role: m.role, content: m.content }));
+  msgs.push({
+    role: "user",
+    content: "<scene>" + JSON.stringify(sceneJSON()) + "</scene>\n\n" + userText,
+  });
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": settings.apiKey,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: settings.model,
+      max_tokens: 4096,
+      system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+      messages: msgs,
+    }),
+  });
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).error?.message || ""; } catch (e) {}
+    if (res.status === 401) throw new Error("APIキーが正しくありません。⚙から設定し直してください");
+    if (res.status === 429) throw new Error("APIの利用制限中です。少し待ってからもう一度どうぞ");
+    throw new Error("APIエラー(" + res.status + "): " + detail);
+  }
+  const data = await res.json();
+  if (data.stop_reason === "refusal") throw new Error("この内容にはお答えできませんでした");
+  return data.content.filter(b => b.type === "text").map(b => b.text).join("");
+}
+
+let aiBusy = false;
+async function sendChat(text) {
+  text = text.trim();
+  if (!text || aiBusy) return;
+  addBubble("user", text);
+
+  // undo/redoはAPIを使わずローカル処理
+  if (/^(元に戻して?|やり直して?|アンドゥ|リドゥ)$/.test(text)) {
+    if (/戻/.test(text) || /アンドゥ/.test(text)) undo(); else redo();
+    return;
+  }
+
+  if (!settings.apiKey) {
+    runCommand(text);
+    return;
+  }
+
+  aiBusy = true;
+  const typing = addBubble("ai", "…考え中");
+  try {
+    const reply = await callClaude(text);
+    const display = reply.replace(/```ops[\s\S]*?```/g, "").trim();
+    typing.textContent = display || "実行します。";
+    chatHistory.push({ role: "user", content: text }, { role: "assistant", content: reply });
+    if (chatHistory.length > 24) chatHistory = chatHistory.slice(-24);
+    let ops = null;
+    try { ops = parseOpsFromText(reply); }
+    catch (e) { log("AIの操作データが読めませんでした", false); }
+    if (ops) {
+      try {
+        const results = executeOps(ops);
+        log(results.join(" ／ "));
+      } catch (err) {
+        console.error(err);
+        log("操作に失敗しました: " + err.message, false);
+        chatHistory.push({ role: "user", content: "（システム: 直前のopsの実行でエラー: " + err.message + "）" });
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    typing.textContent = "⚠ " + err.message;
+  } finally {
+    aiBusy = false;
+  }
+}
+
+/* チャット入力 */
+const chatInput = document.getElementById("chatInput");
+document.getElementById("btnSend").onclick = () => { const t = chatInput.value; chatInput.value = ""; sendChat(t); };
+chatInput.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    const t = chatInput.value; chatInput.value = "";
+    sendChat(t);
+  }
+});
+
+/* 設定モーダル */
+const overlay = document.getElementById("settingsOverlay");
+function updateAiStatus() {
+  document.getElementById("aiStatus").textContent =
+    settings.apiKey ? "AIモード（" + settings.model + "）" : "簡易モード（⚙でAPIキー設定）";
+}
+document.getElementById("btnSettings").onclick = () => {
+  document.getElementById("setApiKey").value = settings.apiKey || "";
+  document.getElementById("setModel").value = settings.model;
+  overlay.style.display = "flex";
+};
+document.getElementById("btnSettingsCancel").onclick = () => { overlay.style.display = "none"; };
+document.getElementById("btnSettingsSave").onclick = () => {
+  settings.apiKey = document.getElementById("setApiKey").value.trim();
+  settings.model = document.getElementById("setModel").value;
+  localStorage.setItem("kantanCadAI", JSON.stringify(settings));
+  overlay.style.display = "none";
+  updateAiStatus();
+  log(settings.apiKey ? "AIモードをオンにしました。相談でも指示でも、自由に話しかけてください" : "簡易モードに切り替えました");
+};
+overlay.onclick = (e) => { if (e.target === overlay) overlay.style.display = "none"; };
+
+/* AIパネル 表示/非表示（編集画面を広く使う） */
+document.getElementById("btnToggleAI").onclick = () => {
+  const panel = document.getElementById("chatPanel");
+  const hidden = panel.style.display === "none";
+  panel.style.display = hidden ? "flex" : "none";
+  requestAnimationFrame(resize); // ビューポート幅を更新
+};
+
+/* ================= ボタン類 ================= */
+document.querySelectorAll("[data-shape]").forEach(btn => {
+  btn.onclick = () => {
+    const o = addObject(btn.dataset.shape);
+    log(o.name + " を追加しました");
+  };
+});
+document.getElementById("btnUndo").onclick = undo;
+document.getElementById("btnRedo").onclick = redo;
+document.getElementById("btnClear").onclick = () => {
+  if (!objects.length) return;
+  if (!confirm("全部消しますか？（「元に戻す」で復元できます）")) return;
+  snapshot(); objects = []; selectedId = null; rebuildAll();
+  log("全部消しました");
+};
+
+document.getElementById("btnCut").onclick = () => {
+  const tool = objects.find(o => o.id === selectedId);
+  if (!tool) return log("くり抜きに使う形（削る側）をクリックで選択してください", false);
+  const target = bestOverlap(tool);
+  if (!target) return log(tool.name + " がどの形とも重なっていません。くり抜きたい形に重ねてください", false);
+  const toolName = tool.name;
+  const res = doSubtract(target, tool);
+  if (res) log(toolName + " で " + res.name + " をくり抜きました");
+};
+
+document.getElementById("btnUnion").onclick = () => {
+  const sel = objects.find(o => o.id === selectedId);
+  if (!sel) return log("合体させたい形をクリックで選択してください", false);
+  const ov = overlapping(sel);
+  if (!ov.length) return log(sel.name + " がどの形とも重なっていません。重ねてから合体してください", false);
+  const list = [sel, ...ov];
+  const names = nameList(list);
+  const res = doUnion(list);
+  if (res) log(names + " を合体して " + res.name + " にしました");
+};
+
+document.getElementById("btnStack").onclick = () => {
+  const mover = objects.find(o => o.id === selectedId);
+  if (!mover) return log("載せたい形をクリックで選択してください", false);
+  const others = objects.filter(o => o.id !== mover.id);
+  if (!others.length) return log("土台になる形がありません", false);
+  const mc = getWorldBox(mover).getCenter(new THREE.Vector3());
+  let base = others[0], bestD = Infinity;
+  for (const o of others) {
+    const c = getWorldBox(o).getCenter(new THREE.Vector3());
+    const d = Math.hypot(c.x - mc.x, c.z - mc.z);
+    if (d < bestD) { bestD = d; base = o; }
+  }
+  stackOn(mover, base);
+  log(mover.name + " を " + base.name + " の上に載せました");
+};
+
+/* 並べる・整える／ツール */
+document.getElementById("btnArray").onclick = () => {
+  const o = objects.find(x => x.id === selectedId);
+  if (!o) return log("並べたい形をクリックで選択してください", false);
+  const s = prompt("いくつ並べますか？（例: 3）", "3");
+  if (!s) return;
+  const n = parseInt(s, 10);
+  if (!(n >= 2)) return log("2以上の数を入れてください", false);
+  const made = arrayDuplicate(o, n, 5);
+  log(o.name + " を含めて " + (made.length + 1) + "個を横に並べました");
+};
+document.getElementById("btnMirror").onclick = () => {
+  const o = objects.find(x => x.id === selectedId);
+  if (!o) return log("反転したい形をクリックで選択してください", false);
+  const r = mirrorObject(o);
+  if (r) log(o.name + " を左右反転しました");
+};
+document.getElementById("btnAlignRow").onclick = alignRow;
+document.getElementById("btnDrop").onclick = () => {
+  const o = objects.find(x => x.id === selectedId);
+  if (o) { snapshot(); dropToPlate(o); rebuildAll(); log(o.name + " を床に接地しました"); }
+  else dropAll();
+};
+document.getElementById("btnMeasure").onclick = () => {
+  if (measureMode || measureResult) { stopMeasure(); clearMeasure(); }
+  else startMeasure();
+};
+document.getElementById("btnSnap").onclick = () => {
+  snapEnabled = !snapEnabled;
+  const b = document.getElementById("btnSnap");
+  b.classList.toggle("toggled", snapEnabled);
+  b.textContent = snapEnabled ? "🧲 スナップON" : "🧲 スナップOFF";
+  if (!snapEnabled) clearSnapGuides();
+};
+
+/* 保存 / 読み込み */
+document.getElementById("btnSave").onclick = () => {
+  const blob = new Blob([JSON.stringify({ version: 1, objects }, null, 1)], { type: "application/json" });
+  downloadBlob(blob, "かんたんCAD_" + stamp() + ".json");
+  log("プロジェクトを保存しました");
+};
+document.getElementById("btnLoad").onclick = () => document.getElementById("fileInput").click();
+document.getElementById("fileInput").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  e.target.value = "";
+  try {
+    if (/\.3mf$/i.test(f.name)) {
+      const made = await import3MF(await f.arrayBuffer());
+      log(f.name + " から " + made.length + "個の形を読み込みました");
+    } else {
+      const data = JSON.parse(await f.text());
+      if (!Array.isArray(data.objects)) throw new Error("形式が違います");
+      snapshot();
+      objects = data.objects;
+      idCounter = Math.max(0, ...objects.map(o => o.id)) + 1;
+      selectedId = null;
+      rebuildAll();
+      ensureFontsForObjects();
+      log("プロジェクトを読み込みました（" + objects.length + "個）");
+    }
+  } catch (err) {
+    console.error(err);
+    log("読み込めませんでした: " + err.message, false);
+  }
+};
+
+function stamp() {
+  const d = new Date();
+  const z = n => String(n).padStart(2, "0");
+  return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "_" + z(d.getHours()) + z(d.getMinutes());
+}
+
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ================= 3MF 読み込み ================= */
+async function import3MF(buf) {
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  let eocd = -1;
+  const scanEnd = Math.max(0, buf.byteLength - 22 - 65536);
+  for (let i = buf.byteLength - 22; i >= scanEnd; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("3MF(ZIP)形式ではありません");
+  const count = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const entries = [];
+  const dec = new TextDecoder();
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true);
+    const csize = dv.getUint32(off + 20, true);
+    const nlen = dv.getUint16(off + 28, true);
+    const elen = dv.getUint16(off + 30, true);
+    const clen = dv.getUint16(off + 32, true);
+    const lho = dv.getUint32(off + 42, true);
+    entries.push({ name: dec.decode(u8.subarray(off + 46, off + 46 + nlen)), method, csize, lho });
+    off += 46 + nlen + elen + clen;
+  }
+  async function readEntry(en) {
+    const lnlen = dv.getUint16(en.lho + 26, true);
+    const lelen = dv.getUint16(en.lho + 28, true);
+    const start = en.lho + 30 + lnlen + lelen;
+    const data = u8.subarray(start, start + en.csize);
+    if (en.method === 0) return data;
+    if (en.method === 8) {
+      if (typeof DecompressionStream === "undefined") throw new Error("お使いのブラウザが古く、圧縮3MFを読めません");
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    throw new Error("未対応の圧縮形式です");
+  }
+  const modelEntries = entries.filter(en => en.name.toLowerCase().endsWith(".model"));
+  if (!modelEntries.length) throw new Error("3Dモデルデータが見つかりません");
+  const files = {};
+  for (const en of modelEntries) {
+    const xmlText = dec.decode(await readEntry(en));
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) throw new Error("XMLの解析に失敗しました");
+    const objs = new Map();
+    for (const objEl of doc.getElementsByTagName("object")) {
+      const rec = { verts: [], tris: [], comps: [], name: objEl.getAttribute("name") || "" };
+      const meshEl = objEl.getElementsByTagName("mesh")[0];
+      if (meshEl) {
+        for (const v of meshEl.getElementsByTagName("vertex")) {
+          rec.verts.push([+v.getAttribute("x"), +v.getAttribute("y"), +v.getAttribute("z")]);
+        }
+        for (const tr of meshEl.getElementsByTagName("triangle")) {
+          rec.tris.push([+tr.getAttribute("v1"), +tr.getAttribute("v2"), +tr.getAttribute("v3")]);
+        }
+      }
+      for (const c of objEl.getElementsByTagName("component")) {
+        let path = null;
+        for (const at of c.attributes) if (at.name === "path" || at.name.endsWith(":path")) path = at.value;
+        rec.comps.push({ objectid: c.getAttribute("objectid"), transform: c.getAttribute("transform"), path });
+      }
+      objs.set(String(objEl.getAttribute("id")), rec);
+    }
+    const items = [];
+    for (const it of doc.getElementsByTagName("item")) {
+      let path = null;
+      for (const at of it.attributes) if (at.name.endsWith(":path")) path = at.value;
+      items.push({ objectid: it.getAttribute("objectid"), transform: it.getAttribute("transform"), path });
+    }
+    files["/" + en.name.replace(/\\/g, "/")] = { objs, items };
+  }
+  const mainPath = Object.keys(files).find(p => files[p].items.length) || Object.keys(files)[0];
+
+  const parseTf = (s) => s ? s.trim().split(/\s+/).map(Number) : null;
+  const applyTf = (v, m) => !m ? v : [
+    v[0] * m[0] + v[1] * m[3] + v[2] * m[6] + m[9],
+    v[0] * m[1] + v[1] * m[4] + v[2] * m[7] + m[10],
+    v[0] * m[2] + v[1] * m[5] + v[2] * m[8] + m[11],
+  ];
+  const composeTf = (A, B) => {
+    const R = new Array(12);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 3; j++) {
+        let s = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j];
+        if (i === 3) s += B[9 + j];
+        R[i * 3 + j] = s;
+      }
+    }
+    return R;
+  };
+
+  function flatten(path, id, m, out) {
+    const f = files[path];
+    const rec = f && f.objs.get(String(id));
+    if (!rec) return;
+    for (const tr of rec.tris) {
+      out.push(tr.map(vi => {
+        const w = applyTf(rec.verts[vi], m);
+        return { x: w[0], y: w[2], z: -w[1] };
+      }));
+    }
+    for (const c of rec.comps) {
+      const cm = parseTf(c.transform);
+      const combined = m && cm ? composeTf(cm, m) : (m || cm);
+      flatten(c.path || path, c.objectid, combined, out);
+    }
+  }
+
+  const made = [];
+  snapshot();
+  for (const item of files[mainPath].items) {
+    const tris = [];
+    flatten(item.path || mainPath, item.objectid, parseTf(item.transform), tris);
+    if (!tris.length) continue;
+    fixWinding(tris);
+    const o = makeCustomFromTris(tris, "", PALETTE[paletteIdx++ % PALETTE.length]);
+    o.name = nextName("custom");
+    objects.push(o);
+    made.push(o);
+  }
+  if (!made.length) { undoStack.pop(); throw new Error("読み込める形がありませんでした"); }
+  selectedId = made[made.length - 1].id;
+  rebuildAll();
+  return made;
+}
+
+/* ================= エクスポート ================= */
+function collectTriangles() {
+  const perObject = [];
+  for (const o of objects) {
+    if (!meshes[o.id]) continue;
+    const tris3 = worldTris(o);
+    const verts = [], vmap = new Map(), tris = [];
+    const useDedupe = tris3.length < 50000;
+    const getIdx = (v) => {
+      const arr = [round3(v.x), round3(-v.z), round3(v.y)];
+      if (!useDedupe) { verts.push(arr); return verts.length - 1; }
+      const key = arr.join(",");
+      if (vmap.has(key)) return vmap.get(key);
+      verts.push(arr); vmap.set(key, verts.length - 1);
+      return verts.length - 1;
+    };
+    for (const t of tris3) {
+      const ids = t.map(getIdx);
+      if (ids[0] === ids[1] || ids[1] === ids[2] || ids[0] === ids[2]) continue;
+      tris.push(ids);
+    }
+    perObject.push({ name: o.name, verts, tris });
+  }
+  return perObject;
+}
+
+function build3MF() {
+  const parts = collectTriangles();
+  let resources = "", buildItems = "";
+  parts.forEach((p, i) => {
+    const id = i + 1;
+    const vs = p.verts.map(v => `<vertex x="${v[0]}" y="${v[1]}" z="${v[2]}"/>`).join("");
+    const ts = p.tris.map(t => `<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("");
+    resources += `<object id="${id}" type="model" name="${escXml(p.name)}"><mesh><vertices>${vs}</vertices><triangles>${ts}</triangles></mesh></object>`;
+    buildItems += `<item objectid="${id}"/>`;
+  });
+  const model =
+`<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="und" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<metadata name="Application">かんたんCAD</metadata>
+<resources>${resources}</resources>
+<build>${buildItems}</build>
+</model>`;
+  const contentTypes =
+`<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>`;
+  const rels =
+`<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+  const enc = new TextEncoder();
+  return makeZip([
+    { name: "[Content_Types].xml", data: enc.encode(contentTypes) },
+    { name: "_rels/.rels", data: enc.encode(rels) },
+    { name: "3D/3dmodel.model", data: enc.encode(model) },
+  ]);
+}
+
+function escXml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const f of files) {
+    const nameBytes = enc.encode(f.name);
+    const crc = crc32(f.data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true);
+    lh.setUint16(4, 20, true);
+    lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true);
+    lh.setUint32(14, crc, true);
+    lh.setUint32(18, f.data.length, true);
+    lh.setUint32(22, f.data.length, true);
+    lh.setUint16(26, nameBytes.length, true);
+    chunks.push(new Uint8Array(lh.buffer), nameBytes, f.data);
+    central.push({ nameBytes, crc, size: f.data.length, offset });
+    offset += 30 + nameBytes.length + f.data.length;
+  }
+  const centralStart = offset;
+  for (const c of central) {
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true);
+    ch.setUint16(4, 20, true);
+    ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true);
+    ch.setUint32(16, c.crc, true);
+    ch.setUint32(20, c.size, true);
+    ch.setUint32(24, c.size, true);
+    ch.setUint16(28, c.nameBytes.length, true);
+    ch.setUint32(42, c.offset, true);
+    chunks.push(new Uint8Array(ch.buffer), c.nameBytes);
+    offset += 46 + c.nameBytes.length;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, central.length, true);
+  end.setUint16(10, central.length, true);
+  end.setUint32(12, offset - centralStart, true);
+  end.setUint32(16, centralStart, true);
+  chunks.push(new Uint8Array(end.buffer));
+  const total = chunks.reduce((s, c) => s + c.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) { out.set(c, pos); pos += c.length; }
+  return out;
+}
+
+function buildSTL() {
+  const parts = collectTriangles();
+  const triCount = parts.reduce((s, p) => s + p.tris.length, 0);
+  const buf = new ArrayBuffer(84 + triCount * 50);
+  const dv = new DataView(buf);
+  new Uint8Array(buf, 0, 80).set(new TextEncoder().encode("kantan CAD binary STL").slice(0, 80));
+  dv.setUint32(80, triCount, true);
+  let off = 84;
+  for (const p of parts) {
+    for (const t of p.tris) {
+      const [a, b, c] = t.map(i => p.verts[i]);
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const len = Math.hypot(n[0], n[1], n[2]) || 1;
+      n = n.map(v => v / len);
+      [...n, ...a, ...b, ...c].forEach((v, i) => dv.setFloat32(off + i * 4, v, true));
+      dv.setUint16(off + 48, 0, true);
+      off += 50;
+    }
+  }
+  return new Uint8Array(buf);
+}
+
+document.getElementById("btn3mf").onclick = () => {
+  if (!objects.length) return log("書き出す形がありません。まず形を追加してください", false);
+  downloadBlob(new Blob([build3MF()], { type: "model/3mf" }), "かんたんCAD_" + stamp() + ".3mf");
+  log("3MFファイルを書き出しました。Bambu Studioにドラッグ＆ドロップしてください");
+};
+document.getElementById("btnStl").onclick = () => {
+  if (!objects.length) return log("書き出す形がありません。まず形を追加してください", false);
+  downloadBlob(new Blob([buildSTL()], { type: "model/stl" }), "かんたんCAD_" + stamp() + ".stl");
+  log("STLファイルを書き出しました");
+};
+
+/* ================= 初期化 ================= */
+resize();
+updateAiStatus();
+addBubble("ai", settings.apiKey
+  ? "こんにちは！設計の相談でも「作って」でも、自由に話しかけてください。"
+  : "こんにちは！「幅30の箱を作って」のように指示できます。⚙からAPIキーを設定すると、設計相談や「厚みだけ薄くして。穴は丸のまま」のような柔軟な指示もできるようになります。");
+
+// デバッグ用に公開（Claude Codeでの検証・拡張に使用）
+window.__cad = {
+  objects: () => objects, runCommand, build3MF, buildSTL, addObject,
+  doSubtract, doUnion, stackOn, import3MF,
+  startSketch, addSketchPoint, finishSketch, cancelSketch,
+  executeOps, parseOpsFromText, rebuildFromRecipe, sceneJSON, sendChat,
+  renderer, scene, camera,
+};
+</script>
+</body>
+</html>
