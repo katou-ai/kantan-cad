@@ -248,7 +248,9 @@
           <li><code>真ん中に直径5の穴を開けて</code></li>
           <li><code>円柱で箱をくり抜いて</code></li>
           <li><code>球を箱の上に載せて</code></li>
-          <li><code>厚みだけ半分に。穴は丸いまま</code>（AI）</li>
+          <li><code>5mm薄くして</code>（穴の形は保持）</li>
+          <li><code>穴を直径6にして</code> / <code>穴を1mm大きくして</code></li>
+          <li><code>1センチ低くして</code>（cm対応）</li>
           <li><code>スマホスタンドを設計して</code>（AI）</li>
           <li><code>元に戻して</code></li>
         </ul>
@@ -271,6 +273,7 @@
     <div id="chatHeader">
       🤖 AIアシスタント
       <span class="status" id="aiStatus"></span>
+      <button id="btnAiPause" title="AIを一時停止/再開（キーは消えません）">⏸</button>
       <button id="btnSettings" title="AI設定">⚙</button>
     </div>
     <div id="chatMsgs"></div>
@@ -287,6 +290,8 @@
     <div>
       <label>Anthropic APIキー（sk-ant-... で始まるもの）</label>
       <input id="setApiKey" type="password" placeholder="未設定なら簡易モード（決まった言い方のみ理解）">
+      <div id="keyStatus" style="font-size:11px;color:var(--sub);margin-top:4px"></div>
+      <button id="btnKeyDelete" style="margin-top:6px" class="danger">🗑 保存済みのキーを削除</button>
     </div>
     <div>
       <label>モデル</label>
@@ -616,7 +621,7 @@ function updateDimReadout() {
     selBox.setFromObject(meshes[o.id]);
     selBox.visible = true;
     const s = new THREE.Box3().setFromObject(meshes[o.id]).getSize(new THREE.Vector3());
-    dimReadoutEl.innerHTML = '<span class="lbl">' + o.name + '</span>　幅' + r1(s.x) + ' × 奥行' + r1(s.z) + ' × 高さ' + r1(s.y) + ' mm';
+    dimReadoutEl.innerHTML = '<span class="lbl">' + escXml(o.name) + '</span>　幅' + r1(s.x) + ' × 奥行' + r1(s.z) + ' × 高さ' + r1(s.y) + ' mm';
   } else {
     selBox.visible = false;
     if (objects.length) {
@@ -965,6 +970,7 @@ function recipeNode(o) {
   if (o.type === "custom") return o.recipe ? JSON.parse(JSON.stringify(o.recipe)) : null;
   const n = { shape: { type: o.type, params: JSON.parse(JSON.stringify(o.params)), pos: { ...o.pos }, rot: { ...o.rot } } };
   if (o.pts) n.shape.pts = JSON.parse(JSON.stringify(o.pts));
+  if (o.text !== undefined) { n.shape.text = o.text; n.shape.font = o.font; } // 文字内容とフォントを保持
   return n;
 }
 
@@ -973,7 +979,7 @@ function executeRecipe(node) {
   if (node.shape) {
     const s = node.shape;
     if (!DEFAULT_PARAMS[s.type]) throw new Error("不明な形: " + s.type);
-    const fake = { type: s.type, params: Object.assign({}, DEFAULT_PARAMS[s.type], s.params || {}), pts: s.pts };
+    const fake = { type: s.type, params: Object.assign({}, DEFAULT_PARAMS[s.type], s.params || {}), pts: s.pts, text: s.text, font: s.font };
     const geo = buildGeometry(fake);
     const mesh = new THREE.Mesh(geo);
     mesh.position.set(s.pos?.x ?? 0, s.pos?.y ?? objHeight(fake) / 2, s.pos?.z ?? 0);
@@ -1010,6 +1016,46 @@ function primaryShapeNode(node) {
   if (!node) return null;
   if (node.shape) return node;
   return primaryShapeNode(node.a);
+}
+
+// recipe内の「穴」(subtractのb側に到達するshape)を集める
+function holeNodes(node, out = [], isHoleSide = false) {
+  if (!node) return out;
+  if (node.shape) { if (isHoleSide) out.push(node.shape); return out; }
+  holeNodes(node.a, out, isHoleSide);
+  holeNodes(node.b, out, node.op === "subtract" ? true : isHoleSide);
+  return out;
+}
+
+// 寸法を相対変化させる（customはrecipeの土台のみ変更＝穴は形を保つ）
+function adjustDims(o, dimKey, delta) {
+  const onPlate = isOnPlate(o);
+  const applyTo = (p) => {
+    let done = false;
+    const add = (k) => { if (k in p) { p[k] = round3(Math.max(0.2, p[k] + delta)); done = true; } };
+    if (dimKey === "w") add("w");
+    else if (dimKey === "d") add("d");
+    else if (dimKey === "h") { add("h"); if (!("h" in p)) add("r"); }
+    else if (dimKey === "len") { add("len"); if (!("len" in p)) { add("h"); if (!("h" in p)) add("d"); } }
+    else if (dimKey === "r") {
+      if ("r" in p) { p.r = round3(Math.max(0.2, p.r + delta)); done = true; }
+      if ("ro" in p) { p.ro = round3(Math.max(0.4, p.ro + delta)); p.ri = round3(Math.max(0.2, p.ri + delta)); done = true; }
+    }
+    else if (dimKey === "all") ["w", "d", "h", "r", "ro", "ri", "len", "size"].forEach(add);
+    return done;
+  };
+  let ok;
+  if (o.type === "custom" && o.recipe) {
+    const base = primaryShapeNode(o.recipe);
+    ok = base && applyTo(base.shape.params);
+    if (ok) rebuildFromRecipe(o);
+  } else if (o.type === "custom") {
+    ok = false;
+  } else {
+    ok = applyTo(o.params);
+  }
+  keepOnPlate(o, onPlate);
+  return !!ok;
 }
 
 function doSubtract(target, tool) {
@@ -1638,6 +1684,33 @@ function rayToPlanePoint(e, point, normal) {
   return raycaster.ray.intersectPlane(plane, hit) ? hit : point.clone();
 }
 
+/* ===== 離れた「島」でメッシュを分割（読み込んだ3MFに複数パーツが入っている場合など） ===== */
+function splitIslands(o) {
+  if (o.type !== "custom" || !o.mesh || o.mesh.t.length < 8 || o.mesh.t.length > 80000) return null;
+  const m = o.mesh;
+  const parent = new Int32Array(m.v.length);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const uni = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  for (const t of m.t) { uni(t[0], t[1]); uni(t[1], t[2]); }
+  const groups = new Map();
+  for (const t of m.t) {
+    const r = find(t[0]);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(t);
+  }
+  if (groups.size < 2) return null;
+  const parts = [];
+  for (const tris of groups.values()) {
+    if (tris.length < 4) continue; // 微小なゴミは無視
+    // ローカル頂点 + pos でワールド座標に（インポート直後は回転0前提）
+    parts.push(tris.map(t => t.map(vi => ({
+      x: m.v[vi][0] + o.pos.x, y: m.v[vi][1] + o.pos.y, z: m.v[vi][2] + o.pos.z,
+    }))));
+  }
+  return parts.length >= 2 ? parts : null;
+}
+
 /* ================= 分解（合体・くり抜きを部品に戻す） ================= */
 function collectShapeLeaves(node, out) {
   if (!node) return;
@@ -1646,7 +1719,28 @@ function collectShapeLeaves(node, out) {
   collectShapeLeaves(node.b, out);
 }
 function decompose(o) {
-  if (o.type !== "custom" || !o.recipe) { log(o.name + " は分解できません（読み込んだ形や単純な形は不可）", false); return; }
+  if (o.type !== "custom") { log(o.name + " は単純な形なので分解できません", false); return; }
+  // レシピが無い（読み込んだメッシュ）は「離れた島」で分割を試みる
+  if (!o.recipe) {
+    const parts = splitIslands(o);
+    if (!parts) { log(o.name + " は分解できる部品が見つかりませんでした", false); return; }
+    snapshot();
+    suppressSnapshot = true;
+    const created = [];
+    try {
+      objects = objects.filter(x => x.id !== o.id);
+      for (const tris of parts) {
+        const c = makeCustomFromTris(fixWinding(tris), "", o.color);
+        c.name = nextName("custom");
+        objects.push(c);
+        created.push(c);
+      }
+      if (created.length) selectedId = created[created.length - 1].id;
+    } finally { suppressSnapshot = false; }
+    rebuildAll();
+    log(o.name + " を " + created.length + "個のパーツに分割しました");
+    return;
+  }
   const leaves = [];
   collectShapeLeaves(o.recipe, leaves);
   if (leaves.length < 2) { log("分解できる部品がありません", false); return; }
@@ -1658,12 +1752,13 @@ function decompose(o) {
     for (const s of leaves) {
       if (!DEFAULT_PARAMS[s.type]) continue;
       const c = addObject(s.type, JSON.parse(JSON.stringify(s.params || {})),
-        { x: s.pos?.x, z: s.pos?.z, y: s.pos?.y, pts: s.pts });
+        { x: s.pos?.x, z: s.pos?.z, y: s.pos?.y, pts: s.pts, text: s.text, font: s.font });
       if (s.rot) c.rot = { x: s.rot.x || 0, y: s.rot.y || 0, z: s.rot.z || 0 };
       created.push(c);
     }
   } finally { suppressSnapshot = false; }
   rebuildAll();
+  ensureFontsForObjects();
   log(o.name + " を " + created.length + "個の部品に分解しました");
 }
 
@@ -1859,7 +1954,7 @@ function showCtx(x, y, o) {
       rebuildAll();
       log(o.name + " を " + m[1] + "軸で " + m[2] + "度 回しました");
     });
-    add("🧩 分解する", () => decompose(o), !(o.type === "custom" && o.recipe));
+    add("🧩 分解する", () => decompose(o), o.type !== "custom");
     sep();
     add("🗑 削除", () => { deleteObjects([o]); log(o.name + " を削除しました"); });
   } else {
@@ -2060,22 +2155,31 @@ const COLOR_WORDS = {
 
 function num(m) { return m !== undefined && m !== null ? parseFloat(m) : undefined; }
 
+const NUM_UNIT = "(\\d+(?:\\.\\d+)?)\\s*(mm|ミリ|cm|センチ)?";
+function unitVal(numStr, unitStr) {
+  let v = parseFloat(numStr);
+  if (unitStr && /cm|センチ/.test(unitStr)) v *= 10;
+  return v;
+}
 function parseDims(t) {
   const d = {};
-  const grab = (re) => { const m = t.match(re); return m ? parseFloat(m[1]) : undefined; };
-  d.w = grab(/(?:幅|横幅|横)\s*(\d+(?:\.\d+)?)/);
-  d.d = grab(/(?:奥行き|奥行|縦)\s*(\d+(?:\.\d+)?)/);
-  d.h = grab(/(?:高さ|厚み|厚さ)\s*(\d+(?:\.\d+)?)/);
-  d.len = grab(/長さ\s*(\d+(?:\.\d+)?)/);
-  d.r = grab(/半径\s*(\d+(?:\.\d+)?)/);
-  const dia = grab(/直径\s*(\d+(?:\.\d+)?)/);
+  const grab = (label) => {
+    const m = t.match(new RegExp(label + "\\s*" + NUM_UNIT));
+    return m ? unitVal(m[1], m[2]) : undefined;
+  };
+  d.w = grab("(?:幅|横幅|横)");
+  d.d = grab("(?:奥行き|奥行|縦)");
+  d.h = grab("(?:高さ|厚み|厚さ)");
+  d.len = grab("長さ");
+  d.r = grab("半径");
+  const dia = grab("直径");
   if (dia !== undefined) d.r = dia / 2;
-  const ro = grab(/(?:外径|外側)\s*(\d+(?:\.\d+)?)/);
+  const ro = grab("(?:外径|外側)");
   if (ro !== undefined) d.ro = ro / 2;
-  const ri = grab(/(?:内径|内側)\s*(\d+(?:\.\d+)?)/);
+  const ri = grab("(?:内径|内側)");
   if (ri !== undefined) d.ri = ri / 2;
-  d.rad = grab(/(?:丸み|角の丸さ)\s*(\d+(?:\.\d+)?)/);
-  d.side = grab(/(?:一辺|1辺|サイズ|大きさ)\s*(\d+(?:\.\d+)?)/);
+  d.rad = grab("(?:丸み|角の丸さ)");
+  d.side = grab("(?:一辺|1辺|サイズ|大きさ)");
   const xyz = t.match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)/);
   if (xyz) { d.w = +xyz[1]; d.d = +xyz[2]; d.h = +xyz[3]; }
   return d;
@@ -2179,6 +2283,35 @@ function runCommand(raw) {
       if (!objects.length) return log("何もありません", false);
       snapshot(); objects = []; selectedId = null; rebuildAll();
       return log("全部消しました");
+    }
+
+    // --- 穴のサイズ変更（開けた後の穴を、形はそのまま大きく/小さく） ---
+    if (/穴/.test(t) && !/開け|あけ|空け|くり抜|四角/.test(t)) {
+      const cands = findTargets(t).filter(o => o.type === "custom" && o.recipe && holeNodes(o.recipe).length);
+      const o = cands[0] || objects.find(x => x.type === "custom" && x.recipe && holeNodes(x.recipe).length);
+      if (o) {
+        const holes = holeNodes(o.recipe).filter(s => s.type === "cylinder");
+        if (holes.length) {
+          const dims = parseDims(t);
+          let newR = null, deltaR = null;
+          if (dims.r !== undefined) newR = dims.r; // 直径/半径◯に
+          const relM = t.match(new RegExp(NUM_UNIT + "\\s*(?:だけ)?\\s*(大きく|広げ|小さく|狭め|狭く)"));
+          if (relM) {
+            const v = unitVal(relM[1], relM[2]) / 2; // 指定は直径ぶんと解釈
+            deltaR = /大きく|広げ/.test(relM[3]) ? v : -v;
+          }
+          if (newR !== null || deltaR !== null) {
+            snapshot();
+            for (const s of holes) {
+              s.params.r = round3(Math.max(0.2, newR !== null ? newR : s.params.r + deltaR));
+            }
+            try { rebuildFromRecipe(o); } catch (err) { return log("穴の変更に失敗しました: " + err.message, false); }
+            rebuildAll();
+            return log(o.name + " の穴を直径 " + round3(holes[0].params.r * 2) + "mm にしました（位置と形はそのまま）");
+          }
+          return log("穴のサイズを「穴を直径6にして」「穴を1mm大きくして」のように言ってください", false);
+        }
+      }
     }
 
     // --- くり抜き・穴あけ ---
@@ -2366,6 +2499,44 @@ function runCommand(raw) {
       return log(nameList(targets) + " を" + axis + "軸で " + deg + "度 回しました");
     }
 
+    // --- 寸法の相対変更（「5mm薄くして」「1センチ低く」等。穴・ジョイントの形は保つ） ---
+    if (!/倍/.test(t)) {
+      const rel = t.match(new RegExp(
+        "(幅|横幅|横|奥行き|奥行|縦|高さ|厚み|厚さ|長さ|半径|直径)?\\s*を?\\s*" + NUM_UNIT +
+        "\\s*(?:だけ)?\\s*(薄く|厚く|低く|高く|短く|長く|広く|狭く|大きく|小さく|縮め|伸ば|減ら|増や)"
+      ));
+      if (rel) {
+        const targets = findTargets(t);
+        if (!targets.length) return log("変更する形がありません", false);
+        let v = unitVal(rel[2], rel[3]);
+        const word = rel[4];
+        const minus = /薄く|低く|短く|狭く|小さく|縮め|減ら/.test(word);
+        let key;
+        if (rel[1]) {
+          if (/幅|横/.test(rel[1])) key = "w";
+          else if (/奥行|縦/.test(rel[1])) key = "d";
+          else if (/高さ|厚み|厚さ/.test(rel[1])) key = "h";
+          else if (rel[1] === "長さ") key = "len";
+          else if (rel[1] === "半径") key = "r";
+          else if (rel[1] === "直径") { key = "r"; v = v / 2; }
+        } else {
+          if (/薄く|厚く|低く|高く/.test(word)) key = "h";
+          else if (/短く|長く|縮め|伸ば/.test(word)) key = "len";
+          else if (/広く|狭く/.test(word)) key = "w";
+          else key = "all";
+        }
+        snapshot();
+        let okAny = false;
+        for (const o of targets) {
+          try { if (adjustDims(o, key, minus ? -v : v)) okAny = true; }
+          catch (err) { console.error(err); return log("作り直しに失敗しました: " + err.message, false); }
+        }
+        if (!okAny) return log("その寸法はこの形にはありません（読み込んだだけの形は⚙AIか「◯倍」で変更できます）", false);
+        rebuildAll();
+        return log(nameList(targets) + " を " + v + "mm " + word + "しました（穴・ジョイントの形は保っています）");
+      }
+    }
+
     // --- 寸法を◯◯に（customは設計レシピを編集して作り直し＝穴は丸のまま） ---
     const rs = t.match(/(幅|横幅|横|奥行き|奥行|縦|高さ|厚み|厚さ|長さ|半径|直径|内径|外径|一辺|大きさ|サイズ|丸み)\s*を?\s*(?:だけ)?\s*(\d+(?:\.\d+)?)\s*(?:mm|ミリ)?\s*に/);
     if (rs) {
@@ -2504,21 +2675,32 @@ ops一覧（JSON配列で出力）:
 - {"op":"rebuild","target":"名前","recipe":<recipe全体>} customを新しいrecipeで作り直す
 - {"op":"select","target":"名前"}
 
-ルール:
-- targetには<scene>内のnameを正確に使う
-- 毎ターン最新のシーンが<scene>タグで渡される。過去の会話中の状態ではなく最新のsceneを信じる
-- 相談や質問だけならopsを出さず会話で答える
-- opsを出すときも、何をするか一言で説明する
-- 3Dプリントの実用知識（最小肉厚0.8mm以上、45度を超えるオーバーハングはサポート必要、プレート接地面を広く、など）を踏まえて助言する`;
+ルール（重要な順）:
+1. targetには<scene>内のnameを一字一句正確に使う。存在しない名前を作らない
+2. 毎ターン最新のシーンが<scene>で渡される。各要素の size=[幅x,高さy,奥行z] は回転込みの実寸mm、posは中心座標。計算は必ずこの値から行う
+3. 位置合わせは自分でy座標を計算せず専用opを使う: 上に置く=stack、床に置く=drop、等間隔に並べる=array、全部整列=align_row、真ん中=modifyでpos{"x":0,"z":0}
+4. customの寸法変更は必ず「recipeを丸ごとコピー→変えるべきshapeのparamsだけ書き換え→rebuild」。穴（subtractのb側の円柱）は頼まれない限り絶対に変更しない。scaleで非一様に潰すのは禁止
+5. 相談や質問だけならopsを出さず会話で答える。opsを出すときも何をするか一言で説明する
+6. 3Dプリントの実用知識（最小肉厚0.8mm以上、45度を超えるオーバーハングはサポート必要、プレート接地面を広く、など）を踏まえて助言する
+
+実例（ジョイントの丸穴を保ったまま薄くする）:
+scene: {"name":"加工形1","type":"custom","size":[40,12,60],"recipe":{"op":"subtract","a":{"shape":{"type":"box","params":{"w":40,"d":60,"h":12},"pos":{"x":0,"y":6,"z":0},"rot":{"x":0,"y":0,"z":0}}},"b":{"shape":{"type":"cylinder","params":{"r":5,"h":16},"pos":{"x":0,"y":6,"z":20},"rot":{"x":0,"y":0,"z":0}}}}}
+ユーザー:「縦横はそのまま5mm薄くして。穴は丸のまま」
+正解: recipeのa側boxのhだけ12→7に変更し、w・d・穴のrは一切触らない:
+\`\`\`ops
+[{"op":"rebuild","target":"加工形1","recipe":{"op":"subtract","a":{"shape":{"type":"box","params":{"w":40,"d":60,"h":7},"pos":{"x":0,"y":6,"z":0},"rot":{"x":0,"y":0,"z":0}}},"b":{"shape":{"type":"cylinder","params":{"r":5,"h":16},"pos":{"x":0,"y":6,"z":20},"rot":{"x":0,"y":0,"z":0}}}}}]
+\`\`\``;
 
 function sceneJSON() {
   return objects.map(o => {
     const e = { name: o.name, type: o.type, params: o.params, pos: o.pos, rot: o.rot, color: o.color };
     if (o.id === selectedId) e.selected = true;
-    if (o.type === "custom") {
-      e.size = o.mesh.size;
-      if (o.recipe) e.recipe = o.recipe;
+    if (meshes[o.id]) {
+      const s = getWorldBox(o).getSize(new THREE.Vector3());
+      e.size = [r1(s.x), r1(s.y), r1(s.z)]; // [幅x, 高さy, 奥行z] 実寸mm（回転込み）
     }
+    if (o.type === "custom" && o.recipe) e.recipe = o.recipe;
+    if (o.text !== undefined) { e.text = o.text; e.font = o.font; }
     if (o.pts) e.pts = o.pts;
     return e;
   });
@@ -2674,12 +2856,14 @@ async function callClaude(userText) {
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true",
     },
-    body: JSON.stringify({
+    body: JSON.stringify(Object.assign({
       model: settings.model,
-      max_tokens: 4096,
+      max_tokens: 8192,
       system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
       messages: msgs,
-    }),
+    }, /opus-4-8|sonnet-5/.test(settings.model)
+      ? { thinking: { type: "adaptive" } } // 対応モデルは「じっくり考える」を有効化（精度向上）
+      : {})),
   });
   if (!res.ok) {
     let detail = "";
@@ -2705,7 +2889,7 @@ async function sendChat(text) {
     return;
   }
 
-  if (!settings.apiKey) {
+  if (!settings.apiKey || settings.aiOff) {
     runCommand(text);
     return;
   }
@@ -2727,8 +2911,23 @@ async function sendChat(text) {
         log(results.join(" ／ "));
       } catch (err) {
         console.error(err);
-        log("操作に失敗しました: " + err.message, false);
-        chatHistory.push({ role: "user", content: "（システム: 直前のopsの実行でエラー: " + err.message + "）" });
+        log("操作に失敗… AIが自動で修正を試みます: " + err.message, false);
+        // 失敗を1回だけAIに返して修正させる（最新sceneも一緒に渡る）
+        try {
+          const fixText = "（システム: 直前のopsの実行でエラー「" + err.message + "」。最新の<scene>を確認し、修正したopsだけを出し直してください）";
+          const reply2 = await callClaude(fixText);
+          chatHistory.push({ role: "user", content: fixText }, { role: "assistant", content: reply2 });
+          const ops2 = parseOpsFromText(reply2);
+          if (ops2) {
+            const results2 = executeOps(ops2);
+            log("修正して実行: " + results2.join(" ／ "));
+          } else {
+            addBubble("ai", reply2.replace(/```ops[\s\S]*?```/g, "").trim() || "修正案を出せませんでした");
+          }
+        } catch (err2) {
+          console.error(err2);
+          log("自動修正も失敗しました: " + err2.message, false);
+        }
       }
     }
   } catch (err) {
@@ -2752,23 +2951,59 @@ chatInput.addEventListener("keydown", e => {
 
 /* 設定モーダル */
 const overlay = document.getElementById("settingsOverlay");
+function saveSettings() { localStorage.setItem("kantanCadAI", JSON.stringify(settings)); }
 function updateAiStatus() {
-  document.getElementById("aiStatus").textContent =
-    settings.apiKey ? "AIモード（" + settings.model + "）" : "簡易モード（⚙でAPIキー設定）";
+  const st = document.getElementById("aiStatus");
+  if (!settings.apiKey) st.textContent = "簡易モード（⚙でAPIキー設定）";
+  else if (settings.aiOff) st.textContent = "AI一時停止中（キーは保存済み）";
+  else st.textContent = "AIモード（" + settings.model + "）";
+  const pb = document.getElementById("btnAiPause");
+  pb.textContent = settings.aiOff ? "▶" : "⏸";
+  pb.title = settings.aiOff ? "AIを再開する" : "AIを一時停止（キーは消えません・API料金も発生しません）";
+  pb.style.display = settings.apiKey ? "" : "none";
+}
+function updateKeyStatus() {
+  const ks = document.getElementById("keyStatus");
+  if (settings.apiKey) {
+    const k = settings.apiKey;
+    ks.textContent = "✅ 保存済み: " + k.slice(0, 10) + "…" + k.slice(-4) + "（この端末のブラウザ内のみ）";
+    document.getElementById("btnKeyDelete").style.display = "";
+  } else {
+    ks.textContent = "未設定（簡易モードで動作中）";
+    document.getElementById("btnKeyDelete").style.display = "none";
+  }
 }
 document.getElementById("btnSettings").onclick = () => {
   document.getElementById("setApiKey").value = settings.apiKey || "";
   document.getElementById("setModel").value = settings.model;
+  updateKeyStatus();
   overlay.style.display = "flex";
 };
 document.getElementById("btnSettingsCancel").onclick = () => { overlay.style.display = "none"; };
 document.getElementById("btnSettingsSave").onclick = () => {
   settings.apiKey = document.getElementById("setApiKey").value.trim();
   settings.model = document.getElementById("setModel").value;
-  localStorage.setItem("kantanCadAI", JSON.stringify(settings));
+  if (settings.apiKey) settings.aiOff = false; // キーを入れたら再開
+  saveSettings();
   overlay.style.display = "none";
   updateAiStatus();
   log(settings.apiKey ? "AIモードをオンにしました。相談でも指示でも、自由に話しかけてください" : "簡易モードに切り替えました");
+};
+document.getElementById("btnKeyDelete").onclick = () => {
+  if (!confirm("保存済みのAPIキーをこの端末から削除しますか？")) return;
+  settings.apiKey = "";
+  settings.aiOff = false;
+  saveSettings();
+  document.getElementById("setApiKey").value = "";
+  updateKeyStatus();
+  updateAiStatus();
+  log("APIキーを削除しました（簡易モードに戻りました）");
+};
+document.getElementById("btnAiPause").onclick = () => {
+  settings.aiOff = !settings.aiOff;
+  saveSettings();
+  updateAiStatus();
+  log(settings.aiOff ? "AIを一時停止しました（料金は発生しません。▶で再開）" : "AIを再開しました");
 };
 overlay.onclick = (e) => { if (e.target === overlay) overlay.style.display = "none"; };
 
@@ -3023,18 +3258,52 @@ async function import3MF(buf) {
     }
   }
 
-  const made = [];
+  let made = [];
   snapshot();
-  for (const item of files[mainPath].items) {
-    const tris = [];
-    flatten(item.path || mainPath, item.objectid, parseTf(item.transform), tris);
-    if (!tris.length) continue;
-    fixWinding(tris);
-    const o = makeCustomFromTris(tris, "", PALETTE[paletteIdx++ % PALETTE.length]);
-    o.name = nextName("custom");
-    objects.push(o);
-    made.push(o);
-  }
+  suppressSnapshot = true;
+  try {
+    for (const item of files[mainPath].items) {
+      const tris = [];
+      flatten(item.path || mainPath, item.objectid, parseTf(item.transform), tris);
+      if (!tris.length) continue;
+      fixWinding(tris);
+      const o = makeCustomFromTris(tris, "", PALETTE[paletteIdx++ % PALETTE.length]);
+      o.name = nextName("custom");
+      made.push(o);
+    }
+    // 台座（離れたパーツ）が複数入っている形は自動で分割する
+    const finalMade = [];
+    for (const o of made) {
+      const parts = splitIslands(o);
+      if (parts) {
+        for (const tris of parts) {
+          const c = makeCustomFromTris(fixWinding(tris), "", PALETTE[paletteIdx++ % PALETTE.length]);
+          c.name = nextName("custom");
+          finalMade.push(c);
+        }
+      } else {
+        finalMade.push(o);
+      }
+    }
+    made = finalMade;
+    // 全体をプレート中央に置き、床に接地させる（回転0前提でpos±size/2からbbox計算）
+    if (made.length) {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, minY = Infinity;
+      for (const o of made) {
+        const [sx, sy, sz] = o.mesh.size;
+        minX = Math.min(minX, o.pos.x - sx / 2); maxX = Math.max(maxX, o.pos.x + sx / 2);
+        minZ = Math.min(minZ, o.pos.z - sz / 2); maxZ = Math.max(maxZ, o.pos.z + sz / 2);
+        minY = Math.min(minY, o.pos.y - sy / 2);
+      }
+      const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+      for (const o of made) {
+        o.pos.x = round3(o.pos.x - cx);
+        o.pos.z = round3(o.pos.z - cz);
+        o.pos.y = round3(o.pos.y - minY);
+        objects.push(o);
+      }
+    }
+  } finally { suppressSnapshot = false; }
   if (!made.length) { undoStack.pop(); throw new Error("読み込める形がありませんでした"); }
   selectedId = made[made.length - 1].id;
   rebuildAll();
