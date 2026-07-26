@@ -19,6 +19,16 @@
     --accent: #4f8ef7;
     --accent2: #43a047;
   }
+  body.light {
+    --bg: #f2f4f7;
+    --panel: #ffffff;
+    --panel2: #eef1f5;
+    --border: #ccd3dd;
+    --text: #1c2027;
+    --sub: #5c6675;
+    --accent: #1565c0;
+    --accent2: #2e7d32;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; overflow: hidden; }
   body {
@@ -82,13 +92,14 @@
     position: absolute; top: 8px; left: 10px; font-size: 11px; color: var(--sub);
     background: rgba(30,34,40,.7); padding: 4px 8px; border-radius: 6px; pointer-events: none;
   }
-  #sketchBar {
-    display: none; position: absolute; top: 36px; left: 10px;
-    background: rgba(38,43,51,.95); border: 1px solid var(--accent);
+  #sketchBar, #editBar, #penBar {
+    display: none; position: absolute; top: 36px; left: 10px; right: 10px;
+    background: var(--panel2); border: 1px solid var(--accent);
     border-radius: 8px; padding: 8px 12px; font-size: 12px;
-    align-items: center; gap: 8px;
+    align-items: center; gap: 8px; flex-wrap: wrap;
   }
-  #sketchBar input { width: 60px; background: var(--bg); color: var(--text);
+  #sketchBar input[type=number], #editBar input[type=number], #penBar input[type=number] {
+    width: 60px; background: var(--bg); color: var(--text);
     border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
 
   /* ===== チャットパネル ===== */
@@ -185,6 +196,7 @@
   <button id="btnLoad" title="保存したJSONや既存の3MFを読み込みます">📂 開く（JSON / 3MF）</button>
   <button id="btnClear" class="danger">🗑 全部消す</button>
   <span style="flex:1"></span>
+  <button id="btnTheme" title="背景の白/黒を切り替え（黒い図形を扱う時は白が見やすい）">🌗 背景</button>
   <button id="btnToggleAI" title="AIアシスタントの表示/非表示（編集画面を広く使えます）">🤖 AIパネル</button>
   <button id="btnStl" class="export">STLで書き出し</button>
   <button id="btn3mf" class="export">3MFで書き出し（Bambu Studio用）</button>
@@ -206,6 +218,7 @@
         <button data-shape="plate">▭ 板</button>
         <button id="btnText">🔤 文字</button>
         <button id="btnSketch">✏ 曲線を描く</button>
+        <button id="btnPen" title="指やApple Pencilで描いた線がそのまま立体になります">✍ 手書き</button>
       </div>
     </div>
     <div class="section">
@@ -260,10 +273,24 @@
   <div id="viewport">
     <div id="hint">PC: ドラッグ=回転 ／ ホイール=拡大縮小 ／ クリック=選択　｜　iPad: 図形を指でなぞる=移動、何もない所=回転、2本指=ズーム、長押し=メニュー（1マス=10mm）</div>
     <div id="sketchBar">
-      <span>✏ プレートをクリックして点を置いてください（3点以上）</span>
+      <span id="sketchMsg">✏ プレートをクリックして点を置いてください（3点以上）</span>
       <label>高さ <input id="sketchH" type="number" value="10" min="0.4" step="1"> mm</label>
+      <button id="btnSketchUndo" title="直前に置いた点を取り消します">↩ 1点戻す</button>
+      <button id="btnSketchMode" title="なめらかな曲線と直線を切り替えます">〰 曲線</button>
       <button id="btnSketchDone" class="primary">✅ 完了</button>
       <button id="btnSketchCancel">✖ 取消</button>
+    </div>
+    <div id="editBar">
+      <span id="editMsg">✏ 黄色い点をドラッグで形を変更 ／ 点をダブルクリックで削除 ／ 輪郭をクリックで点を追加</span>
+      <button id="btnEditMode" title="なめらかな曲線と直線を切り替えます">〰 曲線</button>
+      <button id="btnEditDone" class="primary">✅ 完了</button>
+    </div>
+    <div id="penBar">
+      <span>✍ 指やペンで自由に描いてください（離すと形になります）</span>
+      <label>線の太さ <input id="penW" type="number" value="4" min="0.6" step="0.5"> mm</label>
+      <label>高さ <input id="penH" type="number" value="5" min="0.4" step="1"> mm</label>
+      <label title="丸や四角に近い形は、きれいな図形に整えます"><input id="penSnap" type="checkbox" checked> 図形を自動認識</label>
+      <button id="btnPenDone" class="primary">✅ 終了</button>
     </div>
     <div id="resizeHint">⚪白い角=全体を拡大縮小 ／ 🔴横 🟢高さ 🔵奥行 の点=その方向だけ変える ／ 空白クリックで終了</div>
     <div id="dimReadout"><span class="lbl">形を選ぶと寸法が出ます</span></div>
@@ -320,8 +347,6 @@
 
 <script src="https://unpkg.com/three@0.147.0/build/three.min.js"></script>
 <script src="https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-<script src="https://unpkg.com/three@0.147.0/examples/js/loaders/FontLoader.js"></script>
-<script src="https://unpkg.com/three@0.147.0/examples/js/geometries/TextGeometry.js"></script>
 <script>
 "use strict";
 
@@ -342,12 +367,13 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 15, 0);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.9));
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334455, 0.9);
+scene.add(hemiLight);
 const dl = new THREE.DirectionalLight(0xffffff, 0.7);
 dl.position.set(100, 200, 150);
 scene.add(dl);
 
-const grid = new THREE.GridHelper(PLATE, PLATE / 10, 0x4a5568, 0x333a47);
+let grid = new THREE.GridHelper(PLATE, PLATE / 10, 0x4a5568, 0x333a47);
 scene.add(grid);
 const plateMesh = new THREE.Mesh(
   new THREE.PlaneGeometry(PLATE, PLATE),
@@ -356,6 +382,26 @@ const plateMesh = new THREE.Mesh(
 plateMesh.rotation.x = -Math.PI / 2;
 plateMesh.position.y = -0.05;
 scene.add(plateMesh);
+
+/* ===== 背景テーマ（白/黒）: 黒い図形を扱うときは白背景が見やすい ===== */
+const THEMES = {
+  dark:  { bg: 0x1e2228, plate: 0x232830, g1: 0x4a5568, g2: 0x333a47, sel: 0xffd54f, hemi: 0x334455 },
+  light: { bg: 0xf2f4f7, plate: 0xffffff, g1: 0x9aa6b6, g2: 0xd0d8e2, sel: 0xe65100, hemi: 0xbfcbd8 },
+};
+let themeName = "dark";
+function applyTheme(name) {
+  themeName = THEMES[name] ? name : "dark";
+  const t = THEMES[themeName];
+  document.body.classList.toggle("light", themeName === "light");
+  scene.background = new THREE.Color(t.bg);
+  plateMesh.material.color.set(t.plate);
+  scene.remove(grid);
+  grid.geometry.dispose(); grid.material.dispose();
+  grid = new THREE.GridHelper(PLATE, PLATE / 10, t.g1, t.g2);
+  scene.add(grid);
+  if (typeof selBox !== "undefined" && selBox) selBox.material.color.set(t.sel);
+  hemiLight.groundColor.set(t.hemi);
+}
 
 function resize() {
   const w = viewport.clientWidth, h = viewport.clientHeight;
@@ -366,6 +412,14 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 new ResizeObserver(resize).observe(viewport);
+
+/* 予期せぬエラーで「固まったように見える」のを防ぎ、原因を画面に出す */
+window.addEventListener("error", (ev) => {
+  try { log("エラーが発生しました: " + (ev.message || "不明") + "（元に戻すで復帰できます）", false); } catch (e) {}
+});
+window.addEventListener("unhandledrejection", (ev) => {
+  try { log("処理に失敗しました: " + ((ev.reason && ev.reason.message) || "不明"), false); } catch (e) {}
+});
 
 /* iPad: ページ全体のピンチ拡大を抑止（周りのUIを常に固定サイズに保つ）。
    ※3Dビューの2本指ズームはOrbitControlsがcanvas上で別処理するので影響しません */
@@ -409,25 +463,158 @@ const TYPE_LABEL = {
   sketch: "曲線形", custom: "加工形", text: "文字",
 };
 
-/* ===== フォント読み込み（文字の3D化に使用） ===== */
+/* ===== 文字の3D化: 端末のフォントで描画→輪郭を自動抽出（日本語もそのまま出せる） ===== */
 const FONTS = {
-  helvetiker: { label: "標準ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/helvetiker_regular.typeface.json" },
-  helvetiker_bold: { label: "太ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/helvetiker_bold.typeface.json" },
-  optimer: { label: "細めセリフ", url: "https://unpkg.com/three@0.147.0/examples/fonts/optimer_regular.typeface.json" },
-  gentilis: { label: "セリフ", url: "https://unpkg.com/three@0.147.0/examples/fonts/gentilis_regular.typeface.json" },
-  droid: { label: "丸ゴシック", url: "https://unpkg.com/three@0.147.0/examples/fonts/droid/droid_sans_regular.typeface.json" },
+  gothic:  { label: "ゴシック体", css: '"Hiragino Sans","Yu Gothic","Noto Sans JP","Meiryo",sans-serif', weight: "600" },
+  gothicB: { label: "太ゴシック", css: '"Hiragino Sans","Yu Gothic","Noto Sans JP","Meiryo",sans-serif', weight: "900" },
+  mincho:  { label: "明朝体", css: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","MS Mincho",serif', weight: "700" },
+  maru:    { label: "丸ゴシック", css: '"Hiragino Maru Gothic ProN","Zen Maru Gothic","Corbel",sans-serif', weight: "700" },
+  hand:    { label: "手書き風", css: '"Klee One","Yu Gothic","Segoe Script","Comic Sans MS",cursive', weight: "600" },
 };
-const loadedFonts = {};
-const _fontLoader = new THREE.FontLoader();
-function ensureFont(key) {
-  return new Promise((resolve, reject) => {
-    if (loadedFonts[key]) return resolve(loadedFonts[key]);
-    const f = FONTS[key] || FONTS.helvetiker;
-    _fontLoader.load(f.url, (font) => { loadedFonts[key] = font; resolve(font); }, undefined, reject);
+const TRACE_PX = 96;          // この高さ(px)で描いて輪郭化。実寸へは後で拡大縮小
+const textShapeCache = new Map();
+// 旧バージョンのフォント名を新しい名前に読み替える
+const OLD_FONT_MAP = { helvetiker: "gothic", helvetiker_bold: "gothicB", optimer: "mincho", gentilis: "mincho", droid: "maru" };
+function normFont(k) { return FONTS[k] ? k : (OLD_FONT_MAP[k] || "gothic"); }
+
+// 2値グリッドから輪郭ループを取り出す（マーチングスクエア＋端点つなぎ）
+function traceLoops(at, w, h) {
+  const segs = [];
+  const mid = { T: (x, y) => [x + 0.5, y], R: (x, y) => [x + 1, y + 0.5], B: (x, y) => [x + 0.5, y + 1], L: (x, y) => [x, y + 0.5] };
+  for (let y = -1; y <= h; y++) {
+    for (let x = -1; x <= w; x++) {
+      const idx = at(x, y) * 8 + at(x + 1, y) * 4 + at(x + 1, y + 1) * 2 + at(x, y + 1);
+      if (idx === 0 || idx === 15) continue;
+      const T = mid.T(x, y), R = mid.R(x, y), B = mid.B(x, y), L = mid.L(x, y);
+      const add = (a, b) => segs.push([a, b]);
+      switch (idx) {
+        case 1: case 14: add(L, B); break;
+        case 2: case 13: add(B, R); break;
+        case 3: case 12: add(L, R); break;
+        case 4: case 11: add(R, T); break;
+        case 6: case 9:  add(B, T); break;
+        case 7: case 8:  add(L, T); break;
+        case 5:  add(L, T); add(B, R); break;
+        case 10: add(L, B); add(R, T); break;
+      }
+    }
+  }
+  // 端点でつないで閉ループにする
+  const key = (p) => p[0] + "_" + p[1];
+  const map = new Map();
+  segs.forEach((s, i) => {
+    for (const p of s) {
+      const k = key(p);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(i);
+    }
+  });
+  const used = new Array(segs.length).fill(false);
+  const loops = [];
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = true;
+    const loop = [segs[i][0], segs[i][1]];
+    let cur = segs[i][1];
+    for (let guard = 0; guard < 200000; guard++) {
+      const cand = (map.get(key(cur)) || []).find(j => !used[j]);
+      if (cand === undefined) break;
+      used[cand] = true;
+      const s = segs[cand];
+      cur = (key(s[0]) === key(cur)) ? s[1] : s[0];
+      if (key(cur) === key(loop[0])) break;
+      loop.push(cur);
+    }
+    if (loop.length >= 4) loops.push(loop);
+  }
+  return loops;
+}
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts;
+  let maxD = -1, idx = 0;
+  const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1];
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = Math.abs((pts[i][0] - ax) * dy - (pts[i][1] - ay) * dx) / len;
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD <= eps) return [pts[0], pts[pts.length - 1]];
+  return rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps));
+}
+function polyArea(p) {
+  let a = 0;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] * p[i][1] - p[i][0] * p[j][1]);
+  return a / 2;
+}
+function pointInPoly(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// 文字列 → 正規化した輪郭（外形＋穴）。高さ1.0を基準にセンタリング済み
+function traceTextOutline(text, fontKey) {
+  text = String(text).slice(0, 24); // 長すぎる文字列は端末が固まるため制限
+  const ck = fontKey + "|" + text;
+  if (textShapeCache.has(ck)) return textShapeCache.get(ck);
+  const f = FONTS[fontKey] || FONTS.gothic;
+  const fontStr = f.weight + " " + TRACE_PX + "px " + f.css;
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = fontStr;
+  const m = probe.measureText(text);
+  const pad = 6;
+  const asc = Math.ceil(m.actualBoundingBoxAscent || TRACE_PX * 0.85);
+  const desc = Math.ceil(m.actualBoundingBoxDescent || TRACE_PX * 0.25);
+  const w = Math.max(4, Math.ceil(m.width) + pad * 2);
+  const h = Math.max(4, asc + desc + pad * 2);
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.font = fontStr;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, pad, pad + asc);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : (data[(y * w + x) * 4 + 3] > 128 ? 1 : 0);
+  let loops = traceLoops(at, w, h)
+    .map(l => rdp(l, 0.7))
+    .filter(l => l.length >= 3 && Math.abs(polyArea(l)) > 6);
+  if (!loops.length) { textShapeCache.set(ck, null); return null; }
+  // 画面座標(yは下向き) → 3D用(yは上向き)、高さ1.0基準に正規化してセンタリング
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const l of loops) for (const p of l) {
+    minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+  }
+  const s = 1 / TRACE_PX, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  loops = loops.map(l => l.map(p => [(p[0] - cx) * s, (cy - p[1]) * s]));
+  // 包含関係で外形と穴に振り分け（偶数段=外形、奇数段=穴）
+  const info = loops.map(l => ({ pts: l, area: Math.abs(polyArea(l)), depth: 0, holes: [] }));
+  for (let i = 0; i < info.length; i++)
+    for (let j = 0; j < info.length; j++)
+      if (i !== j && info[j].area > info[i].area && pointInPoly(info[i].pts[0], info[j].pts)) info[i].depth++;
+  const outers = info.filter(o => o.depth % 2 === 0);
+  for (const hole of info.filter(o => o.depth % 2 === 1)) {
+    let best = null;
+    for (const o of outers) if (pointInPoly(hole.pts[0], o.pts) && (!best || o.area < best.area)) best = o;
+    if (best) best.holes.push(hole.pts);
+  }
+  const res = outers.map(o => ({ outer: o.pts, holes: o.holes }));
+  if (textShapeCache.size > 40) textShapeCache.clear();
+  textShapeCache.set(ck, res);
+  return res;
+}
+function textShapes(text, fontKey, size) {
+  const outline = traceTextOutline(text || "A", normFont(fontKey));
+  if (!outline) return null;
+  return outline.map(o => {
+    const sh = new THREE.Shape(o.outer.map(p => new THREE.Vector2(p[0] * size, p[1] * size)));
+    for (const hp of o.holes) sh.holes.push(new THREE.Path(hp.map(p => new THREE.Vector2(p[0] * size, p[1] * size))));
+    return sh;
   });
 }
-// 起動時に標準フォントを先読み
-ensureFont("helvetiker").catch(() => {});
 const PALETTE = ["#4f8ef7", "#f76e4f", "#43c978", "#f7c94f", "#b06ef7", "#f76ea8", "#5fd0d0", "#c9a97a"];
 let paletteIdx = 0;
 
@@ -461,16 +648,15 @@ function roundedRectShape(w, d, rad) {
   return s;
 }
 
-function sketchShape(pts) {
+// curveMode: "smooth"=なめらかな曲線 / "straight"=点を直線で結ぶ
+function sketchOutline(pts, curveMode) {
   const v3 = pts.map(p => new THREE.Vector3(p.x, 0, p.z));
-  let sampled;
-  if (pts.length >= 3) {
-    const curve = new THREE.CatmullRomCurve3(v3, true, "catmullrom", 0.5);
-    sampled = curve.getPoints(Math.max(48, pts.length * 12));
-  } else {
-    sampled = v3;
-  }
-  return new THREE.Shape(sampled.map(p => new THREE.Vector2(p.x, -p.z)));
+  if (curveMode === "straight" || pts.length < 3) return v3;
+  const curve = new THREE.CatmullRomCurve3(v3, true, "catmullrom", 0.5);
+  return curve.getPoints(Math.min(300, Math.max(48, pts.length * 8)));
+}
+function sketchShape(pts, curveMode) {
+  return new THREE.Shape(sketchOutline(pts, curveMode).map(p => new THREE.Vector2(p.x, -p.z)));
 }
 
 function buildGeometry(o) {
@@ -521,21 +707,16 @@ function buildGeometry(o) {
       return g;
     }
     case "sketch": {
-      const g = new THREE.ExtrudeGeometry(sketchShape(o.pts || []),
+      const g = new THREE.ExtrudeGeometry(sketchShape(o.pts || [], o.curveMode),
         { depth: p.h, bevelEnabled: false });
       g.rotateX(-Math.PI / 2);
       g.translate(0, -p.h / 2, 0);
       return g;
     }
     case "text": {
-      const font = loadedFonts[o.font] || loadedFonts.helvetiker;
-      if (!font) return new THREE.BoxGeometry(1, 1, 1); // フォント未読込時の仮
-      let g;
-      try {
-        g = new THREE.TextGeometry(o.text || "ABC", {
-          font, size: p.size, height: p.h, curveSegments: 6, bevelEnabled: false,
-        });
-      } catch (e) { return new THREE.BoxGeometry(1, 1, 1); }
+      const shapes = textShapes(o.text, o.font, p.size);
+      if (!shapes || !shapes.length) return new THREE.BoxGeometry(1, 1, 1);
+      const g = new THREE.ExtrudeGeometry(shapes, { depth: p.h, bevelEnabled: false });
       g.computeBoundingBox();
       const bb = g.boundingBox;
       g.translate(-(bb.max.x + bb.min.x) / 2, -(bb.max.y + bb.min.y) / 2, -(bb.max.z + bb.min.z) / 2);
@@ -641,10 +822,19 @@ function getWorldBox(o) {
 }
 
 /* ================= Undo / Redo ================= */
+// 大きなデータでも端末のメモリを使い切らないよう、履歴の総量を制限する（iPadのフリーズ対策）
+const UNDO_BYTES_MAX = 24 * 1024 * 1024;
+function trimUndoStack() {
+  let total = 0;
+  for (const s of undoStack) total += s.length;
+  while (undoStack.length > 1 && (total > UNDO_BYTES_MAX || undoStack.length > 50)) {
+    total -= undoStack.shift().length;
+  }
+}
 function snapshot() {
   if (suppressSnapshot) return;
   undoStack.push(JSON.stringify(objects));
-  if (undoStack.length > 50) undoStack.shift();
+  trimUndoStack();
   redoStack.length = 0;
 }
 function undo() {
@@ -687,9 +877,10 @@ function addObject(type, params, opts = {}) {
     color: opts.color || PALETTE[paletteIdx++ % PALETTE.length],
   };
   if (opts.pts) o.pts = opts.pts;
+  if (opts.curveMode) o.curveMode = opts.curveMode;
   if (opts.text !== undefined) o.text = opts.text;
   if (opts.font) o.font = opts.font;
-  if (type === "text") { o.text = o.text || "ABC"; o.font = o.font || "helvetiker"; }
+  if (type === "text") { o.text = o.text || "文字"; o.font = normFont(o.font); }
   if (opts.x === undefined) {
     let shift = 0;
     while (objects.some(other => Math.abs(other.pos.x - shift) < 5 && Math.abs(other.pos.z) < 5)) shift += 30;
@@ -969,7 +1160,7 @@ const CSG_TRI_LIMIT = 30000;
 function recipeNode(o) {
   if (o.type === "custom") return o.recipe ? JSON.parse(JSON.stringify(o.recipe)) : null;
   const n = { shape: { type: o.type, params: JSON.parse(JSON.stringify(o.params)), pos: { ...o.pos }, rot: { ...o.rot } } };
-  if (o.pts) n.shape.pts = JSON.parse(JSON.stringify(o.pts));
+  if (o.pts) { n.shape.pts = JSON.parse(JSON.stringify(o.pts)); n.shape.curveMode = o.curveMode; }
   if (o.text !== undefined) { n.shape.text = o.text; n.shape.font = o.font; } // 文字内容とフォントを保持
   return n;
 }
@@ -979,7 +1170,7 @@ function executeRecipe(node) {
   if (node.shape) {
     const s = node.shape;
     if (!DEFAULT_PARAMS[s.type]) throw new Error("不明な形: " + s.type);
-    const fake = { type: s.type, params: Object.assign({}, DEFAULT_PARAMS[s.type], s.params || {}), pts: s.pts, text: s.text, font: s.font };
+    const fake = { type: s.type, params: Object.assign({}, DEFAULT_PARAMS[s.type], s.params || {}), pts: s.pts, curveMode: s.curveMode, text: s.text, font: s.font };
     const geo = buildGeometry(fake);
     const mesh = new THREE.Mesh(geo);
     mesh.position.set(s.pos?.x ?? 0, s.pos?.y ?? objHeight(fake) / 2, s.pos?.z ?? 0);
@@ -1233,10 +1424,10 @@ function renderProps() {
     for (const [k, v] of Object.entries(FONTS)) {
       const op = document.createElement("option");
       op.value = k; op.textContent = v.label;
-      if ((o.font || "helvetiker") === k) op.selected = true;
+      if (normFont(o.font) === k) op.selected = true;
       fontSel.appendChild(op);
     }
-    fontSel.onchange = async () => { snapshot(); o.font = fontSel.value; await ensureFont(o.font).catch(() => {}); const onP = isOnPlate(o); rebuildMesh(o); keepOnPlate(o, onP); rebuildMesh(o); };
+    fontSel.onchange = () => { snapshot(); o.font = fontSel.value; const onP = isOnPlate(o); rebuildMesh(o); keepOnPlate(o, onP); rebuildMesh(o); };
     addRow("フォント", fontSel);
   }
   for (const key of Object.keys(o.params)) {
@@ -1298,16 +1489,18 @@ function renderProps() {
 /* ================= 曲線スケッチモード ================= */
 let sketchMode = false;
 let sketchPts = [];
+let sketchCurveMode = "smooth";
 const sketchGroup = new THREE.Group();
 scene.add(sketchGroup);
 const sketchBar = document.getElementById("sketchBar");
 
 function startSketch() {
+  closeAllModes();
   sketchMode = true;
   sketchPts = [];
   updateSketchPreview();
   sketchBar.style.display = "flex";
-  log("曲線モード: プレート上をクリックして点を置き、「完了」を押してください");
+  log("曲線モード: プレート上をクリックして点を置きます。間違えたら「1点戻す」で取り消せます");
 }
 function cancelSketch() {
   sketchMode = false;
@@ -1319,33 +1512,244 @@ function addSketchPoint(x, z) {
   sketchPts.push({ x: round3(x), z: round3(z) });
   updateSketchPreview();
 }
-function updateSketchPreview() {
-  while (sketchGroup.children.length) {
-    const c = sketchGroup.children.pop();
+function undoSketchPoint() {
+  if (!sketchPts.length) return log("戻せる点がありません", false);
+  sketchPts.pop();
+  updateSketchPreview();
+}
+function clearGroup(g) {
+  while (g.children.length) {
+    const c = g.children.pop();
     if (c.geometry) c.geometry.dispose();
     if (c.material) c.material.dispose();
-    sketchGroup.remove(c);
+    g.remove(c);
   }
-  for (const p of sketchPts) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+}
+function updateSketchPreview() {
+  clearGroup(sketchGroup);
+  sketchPts.forEach((p, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8),
+      new THREE.MeshBasicMaterial({ color: i === sketchPts.length - 1 ? 0xff7043 : 0xffd54f, depthTest: false }));
     m.position.set(p.x, 0.5, p.z);
     sketchGroup.add(m);
-  }
+  });
   if (sketchPts.length >= 2) {
-    let pts3;
-    if (sketchPts.length >= 3) {
-      const curve = new THREE.CatmullRomCurve3(sketchPts.map(p => new THREE.Vector3(p.x, 0.5, p.z)), true, "catmullrom", 0.5);
-      pts3 = curve.getPoints(120);
-    } else {
-      pts3 = sketchPts.map(p => new THREE.Vector3(p.x, 0.5, p.z));
-    }
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(pts3),
-      new THREE.LineBasicMaterial({ color: 0xffd54f })
-    );
-    sketchGroup.add(line);
+    const pts3 = sketchOutline(sketchPts, sketchPts.length >= 3 ? sketchCurveMode : "straight")
+      .map(p => new THREE.Vector3(p.x, 0.5, p.z));
+    if (sketchPts.length >= 3) pts3.push(pts3[0]);
+    sketchGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts3),
+      new THREE.LineBasicMaterial({ color: 0xffd54f, depthTest: false })));
   }
+  document.getElementById("sketchMsg").textContent =
+    "✏ プレートをクリックして点を置く（" + sketchPts.length + "点／3点以上で完了できます）";
+}
+
+/* ================= 曲線の編集（あとから点をドラッグして形を直す） ================= */
+let editState = null;   // {o}
+let editDrag = null;    // {index}
+const editGroup = new THREE.Group();
+scene.add(editGroup);
+const editBar = document.getElementById("editBar");
+
+function startEditSketch(o) {
+  if (o.type !== "sketch") { log(o.name + " は曲線ではありません。右クリック→「曲線に変換」で編集できます", false); return; }
+  closeAllModes();
+  editState = { o };
+  selectedId = o.id; rebuildAll();
+  controls.enabled = true;
+  editBar.style.display = "flex";
+  document.getElementById("btnEditMode").textContent = (o.curveMode === "straight") ? "📐 直線" : "〰 曲線";
+  updateEditHandles();
+  log("編集モード: 黄色い点をドラッグして形を変えられます");
+}
+function stopEditSketch() {
+  editState = null; editDrag = null;
+  clearGroup(editGroup);
+  editBar.style.display = "none";
+}
+function updateEditHandles() {
+  clearGroup(editGroup);
+  if (!editState) return;
+  const o = editState.o;
+  const y = o.pos.y + objHeight(o) / 2 + 0.6;
+  (o.pts || []).forEach((p, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(2.2, 14, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffd54f, depthTest: false }));
+    m.position.set(o.pos.x + p.x, y, o.pos.z + p.z);
+    m.userData = { editPoint: true, index: i };
+    editGroup.add(m);
+  });
+  const line = sketchOutline(o.pts || [], o.curveMode).map(p => new THREE.Vector3(o.pos.x + p.x, y, o.pos.z + p.z));
+  if (line.length > 2) line.push(line[0]);
+  editGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(line),
+    new THREE.LineBasicMaterial({ color: 0xff7043, depthTest: false })));
+}
+// 既存の図形（箱・板・円柱など）を、点で編集できる曲線に変換する
+function convertToSketch(o) {
+  const src = ["box", "plate", "roundbox", "cylinder", "cone", "tube", "text", "custom"];
+  if (!src.includes(o.type)) { log(o.name + " は曲線に変換できません", false); return null; }
+  const p = o.params;
+  let pts = [], h = p.h || objHeight(o), mode = "straight";
+  if (o.type === "box" || o.type === "plate" || o.type === "roundbox") {
+    const w = p.w / 2, d = p.d / 2;
+    pts = [{ x: -w, z: -d }, { x: w, z: -d }, { x: w, z: d }, { x: -w, z: d }];
+  } else if (o.type === "cylinder" || o.type === "cone" || o.type === "tube") {
+    const r = p.r || p.ro, n = 12;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      pts.push({ x: round3(Math.cos(a) * r), z: round3(Math.sin(a) * r) });
+    }
+    mode = "smooth";
+  } else {
+    // 立体文字や加工形は、上から見た輪郭を四角で近似（そこから自由に編集できる）
+    const b = getWorldBox(o), s = b.getSize(new THREE.Vector3());
+    const w = s.x / 2, d = s.z / 2; h = s.y;
+    pts = [{ x: -w, z: -d }, { x: w, z: -d }, { x: w, z: d }, { x: -w, z: d }];
+  }
+  snapshot();
+  const keepPos = { ...o.pos }, keepColor = o.color, keepName = o.name;
+  objects = objects.filter(x => x.id !== o.id);
+  const nu = addObject("sketch", { h }, { x: keepPos.x, z: keepPos.z, color: keepColor, pts, curveMode: mode });
+  nu.name = keepName;
+  nu.pos.y = objHeight(nu) / 2;
+  rebuildAll();
+  return nu;
+}
+
+/* ================= 手書き入力（指やApple Pencilでそのまま図形に） ================= */
+let penMode = false;
+let penPts = null;
+const penGroup = new THREE.Group();
+scene.add(penGroup);
+const penBar = document.getElementById("penBar");
+
+function startPen() {
+  closeAllModes();
+  penMode = true;
+  penBar.style.display = "flex";
+  controls.enabled = false;
+  hintEl.textContent = "✍ 手書きモード: 指やペンでプレートに描いてください";
+  log("手書きモード: 描いた線がそのまま立体になります。閉じた形は面に、開いた線は帯になります");
+}
+function stopPen() {
+  penMode = false;
+  penPts = null;
+  clearGroup(penGroup);
+  penBar.style.display = "none";
+  controls.enabled = true;
+  hintEl.textContent = HINT_DEFAULT;
+}
+function penPreview() {
+  clearGroup(penGroup);
+  if (!penPts || penPts.length < 2) return;
+  penGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(penPts.map(p => new THREE.Vector3(p.x, 0.6, p.z))),
+    new THREE.LineBasicMaterial({ color: 0xffd54f, depthTest: false })));
+}
+// 開いた線 → 幅を持つ帯（リボン）の輪郭に変換
+function strokeToRibbon(pts, width) {
+  const hw = width / 2, left = [], right = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len; dz /= len;
+    left.push({ x: pts[i].x - dz * hw, z: pts[i].z + dx * hw });
+    right.push({ x: pts[i].x + dz * hw, z: pts[i].z - dx * hw });
+  }
+  return left.concat(right.reverse());
+}
+// 描いた形をきれいな図形として認識（丸・四角）
+function recognizeShape(pts) {
+  if (pts.length < 6) return null;
+  let peri = 0;
+  for (let i = 1; i < pts.length; i++) peri += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  const area = Math.abs(polyArea(pts.map(p => [p.x, p.z])));
+  if (area < 20 || peri < 10) return null;
+  const circularity = (4 * Math.PI * area) / (peri * peri);
+  let cx = 0, cz = 0;
+  for (const p of pts) { cx += p.x; cz += p.z; }
+  cx /= pts.length; cz /= pts.length;
+  if (circularity > 0.82) {
+    let r = 0;
+    for (const p of pts) r += Math.hypot(p.x - cx, p.z - cz);
+    return { kind: "cylinder", params: { r: round3(r / pts.length) }, x: round3(cx), z: round3(cz) };
+  }
+  // 最小面積の長方形を角度を変えながら探す
+  let best = null;
+  for (let deg = 0; deg < 90; deg += 3) {
+    const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of pts) {
+      const rx = p.x * ca + p.z * sa, rz = -p.x * sa + p.z * ca;
+      x0 = Math.min(x0, rx); x1 = Math.max(x1, rx); z0 = Math.min(z0, rz); z1 = Math.max(z1, rz);
+    }
+    const ar = (x1 - x0) * (z1 - z0);
+    if (!best || ar < best.area) best = { area: ar, deg, w: x1 - x0, d: z1 - z0, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, ca, sa };
+  }
+  if (best && area / best.area > 0.78) {
+    return {
+      kind: "box",
+      params: { w: round3(best.w), d: round3(best.d) },
+      x: round3(best.cx * best.ca - best.cz * best.sa),
+      z: round3(best.cx * best.sa + best.cz * best.ca),
+      rotY: -best.deg,
+    };
+  }
+  return null;
+}
+function finishPenStroke() {
+  const raw = penPts;
+  penPts = null;
+  clearGroup(penGroup);
+  if (!raw || raw.length < 3) return;
+  const h = Math.max(0.4, parseFloat(document.getElementById("penH").value) || 5);
+  const wdt = Math.max(0.6, parseFloat(document.getElementById("penW").value) || 4);
+  const simp = rdp(raw.map(p => [p.x, p.z]), 1.2).map(p => ({ x: round3(p[0]), z: round3(p[1]) }));
+  if (simp.length < 2) return;
+  const closed = Math.hypot(simp[0].x - simp[simp.length - 1].x, simp[0].z - simp[simp.length - 1].z) < Math.max(10, wdt * 2.5);
+  try {
+    if (closed && simp.length >= 4) {
+      if (document.getElementById("penSnap").checked) {
+        const rec = recognizeShape(simp);
+        if (rec) {
+          const o = addObject(rec.kind, Object.assign({ h }, rec.params), { x: rec.x, z: rec.z });
+          if (rec.rotY) { o.rot.y = rec.rotY; rebuildMesh(o); }
+          rebuildAll();
+          log("描いた形を「" + (rec.kind === "cylinder" ? "円柱" : "箱") + "」として整えました（数値でも直せます）");
+          return;
+        }
+      }
+      let cx = 0, cz = 0;
+      for (const p of simp) { cx += p.x; cz += p.z; }
+      cx /= simp.length; cz /= simp.length;
+      const rel = simp.slice(0, -1).map(p => ({ x: round3(p.x - cx), z: round3(p.z - cz) }));
+      const o = addObject("sketch", { h }, { x: round3(cx), z: round3(cz), pts: rel, curveMode: "smooth" });
+      rebuildAll();
+      log(o.name + " を作りました（右クリック→「点を編集」で形を直せます）");
+    } else {
+      const ribbon = strokeToRibbon(simp, wdt);
+      let cx = 0, cz = 0;
+      for (const p of ribbon) { cx += p.x; cz += p.z; }
+      cx /= ribbon.length; cz /= ribbon.length;
+      const rel = ribbon.map(p => ({ x: round3(p.x - cx), z: round3(p.z - cz) }));
+      const o = addObject("sketch", { h }, { x: round3(cx), z: round3(cz), pts: rel, curveMode: "straight" });
+      rebuildAll();
+      log(o.name + " を作りました（線の太さ " + wdt + "mm）");
+    }
+  } catch (err) {
+    console.error(err);
+    log("この線は形にできませんでした。線が交差しないように描いてみてください", false);
+  }
+}
+
+// どのモードにも入っていない状態に戻す
+function closeAllModes() {
+  if (sketchMode) cancelSketch();
+  if (editState) stopEditSketch();
+  if (penMode) { penMode = false; penPts = null; clearGroup(penGroup); penBar.style.display = "none"; controls.enabled = true; hintEl.textContent = HINT_DEFAULT; }
+  if (measureMode) stopMeasure();
+  hideResize();
 }
 function finishSketch() {
   if (sketchPts.length < 3) { log("点を3つ以上置いてください", false); return; }
@@ -1365,33 +1769,50 @@ function finishSketch() {
 document.getElementById("btnSketch").onclick = startSketch;
 document.getElementById("btnSketchDone").onclick = finishSketch;
 document.getElementById("btnSketchCancel").onclick = cancelSketch;
+document.getElementById("btnSketchUndo").onclick = undoSketchPoint;
+document.getElementById("btnSketchMode").onclick = () => {
+  sketchCurveMode = sketchCurveMode === "smooth" ? "straight" : "smooth";
+  document.getElementById("btnSketchMode").textContent = sketchCurveMode === "smooth" ? "〰 曲線" : "📐 直線";
+  updateSketchPreview();
+};
+document.getElementById("btnEditDone").onclick = () => { stopEditSketch(); log("編集を終わりました"); };
+document.getElementById("btnEditMode").onclick = () => {
+  if (!editState) return;
+  const o = editState.o;
+  snapshot();
+  o.curveMode = (o.curveMode === "straight") ? "smooth" : "straight";
+  document.getElementById("btnEditMode").textContent = o.curveMode === "straight" ? "📐 直線" : "〰 曲線";
+  rebuildMesh(o);
+  updateEditHandles();
+  updateDimReadout();
+  log(o.curveMode === "smooth" ? "なめらかな曲線にしました" : "直線でつなぎました");
+};
+document.getElementById("btnPen").onclick = () => { if (penMode) stopPen(); else startPen(); };
+document.getElementById("btnPenDone").onclick = stopPen;
 
-/* 文字を作る（フォントを読み込んでから配置） */
-async function createText(text, opts = {}) {
+/* 文字を作る（端末のフォントを使うので日本語もそのまま出せる） */
+function createText(text, opts = {}) {
   text = (text || "").trim();
   if (!text) return null;
-  const fontKey = opts.font || "helvetiker";
-  try { await ensureFont(fontKey); }
-  catch (e) { log("フォントを読み込めませんでした（ネット接続を確認してください）", false); return null; }
   const o = addObject("text", { size: opts.size || 12, h: opts.h || 3 },
-    { text, font: fontKey, x: opts.x, z: opts.z, color: opts.color });
+    { text, font: normFont(opts.font), x: opts.x, z: opts.z, color: opts.color });
+  if (!textShapes(text, o.font, 1)) {
+    objects = objects.filter(x => x.id !== o.id);
+    rebuildAll();
+    log("この文字は形にできませんでした（絵文字などは非対応です）", false);
+    return null;
+  }
   rebuildMesh(o);
   o.pos.y = objHeight(o) / 2;
   rebuildAll();
   log("文字「" + text + "」を作りました。板の上に載せて「合体」で浮き文字、「くり抜く」で彫り文字にできます");
   return o;
 }
-document.getElementById("btnText").onclick = async () => {
-  const t = prompt("入れたい文字を入力してください（英数字がきれいに出ます）", "TEXT");
-  if (t) await createText(t);
+document.getElementById("btnText").onclick = () => {
+  const t = prompt("入れたい文字を入力してください（日本語もOK）", "文字");
+  if (t) createText(t);
 };
-// フォント未読込のテキストが混ざっていたら読み込んで再描画
-function ensureFontsForObjects() {
-  const keys = [...new Set(objects.filter(o => o.type === "text").map(o => o.font || "helvetiker"))];
-  const pending = keys.filter(k => !loadedFonts[k]);
-  if (!pending.length) return;
-  Promise.all(pending.map(k => ensureFont(k).catch(() => {}))).then(() => rebuildAll());
-}
+function ensureFontsForObjects() { /* 端末フォントを即時利用するため待ち処理は不要 */ }
 
 /* クリックで選択／スケッチ中は点を置く */
 const raycaster = new THREE.Raycaster();
@@ -1419,9 +1840,30 @@ renderer.domElement.addEventListener("pointerdown", e => {
   downPos = { x: e.clientX, y: e.clientY };
   longPressFired = false;
   cancelLongPress();
+  // 手書きモード: 描き始め（2本指のときは視点操作にゆずる）
+  if (penMode && e.isPrimary && activePointers.size <= 1) {
+    const hit = screenToGround(e, 0);
+    if (hit) { penPts = [{ x: hit.x, z: hit.z }]; penPreview(); e.preventDefault(); }
+    return;
+  }
+  // 曲線の編集モード: 黄色い点をつかむ
+  if (editState && e.isPrimary) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+    const hs = raycaster.intersectObjects(editGroup.children.filter(c => c.userData.editPoint));
+    if (hs.length) {
+      snapshot();
+      editDrag = { index: hs[0].object.userData.index };
+      controls.enabled = false;
+      e.preventDefault();
+      return;
+    }
+  }
   // タッチで図形に触れたら「なぞって移動」候補に。空白は視点回転のまま
   if (e.pointerType === "touch" && e.isPrimary && activePointers.size <= 1
-      && !sketchMode && !measureMode && !carryState && !resizeMode) {
+      && !sketchMode && !measureMode && !carryState && !resizeMode && !editState) {
     const o = pickObjectAt(e);
     if (o) {
       selectedId = o.id; rebuildAll();
@@ -1460,6 +1902,30 @@ renderer.domElement.addEventListener("pointerup", e => {
     if (raycaster.ray.intersectPlane(groundPlane, hit)) addSketchPoint(hit.x, hit.z);
     return;
   }
+  // 編集モード: 輪郭の近くをクリックしたら、そこに点を追加
+  if (editState) {
+    const o = editState.o;
+    const hit = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -o.pos.y), hit)) {
+      const lx = hit.x - o.pos.x, lz = hit.z - o.pos.z;
+      const pts = o.pts;
+      let bestI = -1, bestD = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const t = Math.max(0, Math.min(1, ((lx - a.x) * dx + (lz - a.z) * dz) / (dx * dx + dz * dz || 1)));
+        const d = Math.hypot(lx - (a.x + dx * t), lz - (a.z + dz * t));
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      if (bestI >= 0 && bestD < 6) {
+        snapshot();
+        pts.splice(bestI + 1, 0, { x: round3(lx), z: round3(lz) });
+        rebuildMesh(o); updateEditHandles(); updateDimReadout();
+        log("点を追加しました（" + pts.length + "点）");
+      }
+    }
+    return;
+  }
   const hits = raycaster.intersectObjects(Object.values(meshes));
   selectedId = hits.length ? hits[0].object.userData.id : null;
   rebuildAll();
@@ -1468,8 +1934,11 @@ renderer.domElement.addEventListener("pointerup", e => {
 window.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   if (e.key === "Escape" && sketchMode) { cancelSketch(); log("曲線モードをやめました"); }
+  if (e.key === "Escape" && editState) { stopEditSketch(); log("編集を終わりました"); }
+  if (e.key === "Escape" && penMode) { stopPen(); log("手書きモードを終わりました"); }
   if (e.key === "Escape" && measureMode) { stopMeasure(); }
   if (e.key === "Escape" && resizeMode) { hideResize(); controls.enabled = true; }
+  if ((e.ctrlKey || e.metaKey) && e.key === "z" && sketchMode) { e.preventDefault(); undoSketchPoint(); return; }
   if (e.key === "Delete" || e.key === "Backspace") {
     const o = objects.find(x => x.id === selectedId);
     if (o) { deleteObjects([o]); log(o.name + " を削除しました"); }
@@ -1501,6 +1970,7 @@ function screenToGround(e, y) {
   return raycaster.ray.intersectPlane(plane, hit) ? hit : null;
 }
 const hintEl = document.getElementById("hint");
+const HINT_DEFAULT = hintEl.textContent;
 function startCarry(o) {
   hideResize();
   hideCtx();
@@ -1522,12 +1992,30 @@ function dropCarry() {
   carryState = null;
   controls.enabled = true;
   clearSnapGuides();
-  hintEl.textContent = "ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）";
+  hintEl.textContent = HINT_DEFAULT;
   rebuildAll();
 }
 let lastPointer = { x: 0, y: 0 };
 renderer.domElement.addEventListener("dblclick", e => {
-  if (sketchMode) return;
+  if (sketchMode || penMode) return;
+  // 編集モード: 点をダブルクリックで削除
+  if (editState) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+    const hs = raycaster.intersectObjects(editGroup.children.filter(c => c.userData.editPoint));
+    if (hs.length) {
+      e.preventDefault();
+      const o = editState.o;
+      if (o.pts.length <= 3) return log("これ以上は減らせません（3点以上必要です）", false);
+      snapshot();
+      o.pts.splice(hs[0].object.userData.index, 1);
+      rebuildMesh(o); updateEditHandles(); updateDimReadout();
+      log("点を削除しました（" + o.pts.length + "点）");
+    }
+    return;
+  }
   const o = pickObjectAt(e);
   if (o) { e.preventDefault(); startCarry(o); }
 });
@@ -1826,7 +2314,7 @@ function startMeasure() {
 function stopMeasure() {
   measureMode = false;
   document.getElementById("btnMeasure").classList.remove("toggled");
-  hintEl.textContent = "ドラッグ: 回転 ／ 右ドラッグ: 移動 ／ ホイール: 拡大縮小 ／ クリック: 選択（1マス = 10mm）";
+  hintEl.textContent = HINT_DEFAULT;
 }
 function measurePick(e) {
   const rect = renderer.domElement.getBoundingClientRect();
@@ -1929,6 +2417,18 @@ function showCtx(x, y, o) {
     add("🖐 つかんで移動", () => startCarry(o));
     add("⤢ サイズ変更（角をドラッグ）", () => showResize(o));
     sep();
+    if (o.type === "sketch") {
+      add("✏ 点を編集（形を直す）", () => startEditSketch(o));
+      add(o.curveMode === "straight" ? "〰 直線を曲線にする" : "📐 曲線を直線にする", () => {
+        snapshot();
+        o.curveMode = (o.curveMode === "straight") ? "smooth" : "straight";
+        rebuildAll();
+        log(o.curveMode === "smooth" ? o.name + " をなめらかな曲線にしました" : o.name + " を直線でつなぎました");
+      });
+    } else {
+      add("✏ 曲線に変換して編集", () => { const n = convertToSketch(o); if (n) startEditSketch(n); });
+    }
+    sep();
     add("📄 複製", () => { const m = duplicateObjects([o]); log(m[0].name + " を複製しました"); });
     add("⬆ 最寄りの形の上に載せる", () => {
       const b = nearestBase(o);
@@ -1980,6 +2480,27 @@ document.addEventListener("pointerdown", e => {
 renderer.domElement.addEventListener("pointermove", e => {
   lastPointer = { x: e.clientX, y: e.clientY };
   if (longPressTimer && downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) cancelLongPress();
+  // 手書き: なぞった軌跡を記録
+  if (penMode && penPts) {
+    const hit = screenToGround(e, 0);
+    if (hit) {
+      const last = penPts[penPts.length - 1];
+      if (Math.hypot(hit.x - last.x, hit.z - last.z) > 0.8) { penPts.push({ x: hit.x, z: hit.z }); penPreview(); }
+    }
+    return;
+  }
+  // 曲線編集: 点をドラッグ
+  if (editDrag && editState) {
+    const o = editState.o;
+    const hit = screenToGround(e, o.pos.y);
+    if (hit) {
+      o.pts[editDrag.index] = { x: round3(hit.x - o.pos.x), z: round3(hit.z - o.pos.z) };
+      try { rebuildMesh(o); } catch (err) { /* 一時的に不正な形になっても無視 */ }
+      updateEditHandles();
+      updateDimReadout();
+    }
+    return;
+  }
   // タッチ: 図形をなぞって移動
   if (dragCandidate && !dragMove && downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 4) {
     dragMove = dragCandidate; dragCandidate = null; cancelLongPress(); snapshot();
@@ -2011,42 +2532,63 @@ renderer.domElement.addEventListener("pointermove", e => {
   if (axisDrag) {
     const p = rayToPlanePoint(e, axisDrag.planePoint, axisDrag.planeNormal);
     const proj = p.sub(axisDrag.startPoint).dot(axisDrag.axisWorld) * axisDrag.sign;
-    const newFull = axisDrag.startFull + proj * 2; // 中心固定で両側に広がる
-    const o = axisDrag.o, st = axisDrag.start;
-    o.params = JSON.parse(JSON.stringify(st.params));
-    if (st.mesh) o.mesh = JSON.parse(JSON.stringify(st.mesh));
-    if (st.recipe) o.recipe = JSON.parse(JSON.stringify(st.recipe));
-    if (st.recipeCenter) o.recipeCenter = { ...st.recipeCenter };
-    o.pos = { ...st.pos };
-    const onPlate = axisDrag.wasOnPlate;
-    try { setLocalFull(o, axisDrag.axis, newFull); } catch (err) { /* 複雑なレシピは無視 */ }
-    if (onPlate) o.pos.y = objHeight(o) / 2;
-    rebuildMesh(o);
-    refreshResizeHandles();
-    renderProps();
-    updateDimReadout();
+    axisDrag.newFull = Math.max(0.4, axisDrag.startFull + proj * 2); // 中心固定で両側に広がる
+    if (axisDrag.heavy) {
+      // 重い形（加工済み）はドラッグ中は伸縮の見た目だけ更新し、確定時に一度だけ作り直す
+      const mesh = meshes[axisDrag.o.id];
+      if (mesh) mesh.scale[axisDrag.axis] = axisDrag.newFull / axisDrag.startFull;
+      return;
+    }
+    applyAxisDrag();
     return;
   }
   if (resizeDrag) {
     const d = distToCenter(e, resizeDrag.center);
     let factor = d / resizeDrag.startDist;
     if (!(factor > 0.05)) factor = 0.05;
-    // 開始時の状態から絶対倍率で作り直す
-    const o = resizeDrag.o;
-    const st = resizeDrag.start;
-    o.params = JSON.parse(JSON.stringify(st.params));
-    if (st.mesh) o.mesh = JSON.parse(JSON.stringify(st.mesh));
-    if (st.recipe) o.recipe = JSON.parse(JSON.stringify(st.recipe));
-    if (st.recipeCenter) o.recipeCenter = { ...st.recipeCenter };
-    if (st.pts) o.pts = JSON.parse(JSON.stringify(st.pts));
-    o.pos = { ...st.pos };
-    try { scaleObject(o, factor); } catch (err) { /* レシピが複雑な場合は無視 */ }
-    rebuildMesh(o);
-    refreshResizeHandles();
-    renderProps();
-    updateDimReadout();
+    resizeDrag.factor = factor;
+    if (resizeDrag.heavy) {
+      const mesh = meshes[resizeDrag.o.id];
+      if (mesh) mesh.scale.setScalar(factor);
+      return;
+    }
+    applyResizeDrag();
   }
 });
+// ドラッグ内容を実データに反映する（軽い形は毎フレーム、重い形は指を離したときだけ）
+function restoreDragStart(o, st) {
+  o.params = JSON.parse(JSON.stringify(st.params));
+  if (st.mesh) o.mesh = JSON.parse(JSON.stringify(st.mesh));
+  if (st.recipe) o.recipe = JSON.parse(JSON.stringify(st.recipe));
+  if (st.recipeCenter) o.recipeCenter = { ...st.recipeCenter };
+  if (st.pts) o.pts = JSON.parse(JSON.stringify(st.pts));
+  o.pos = { ...st.pos };
+}
+function applyAxisDrag() {
+  if (!axisDrag || axisDrag.newFull == null) return;
+  const o = axisDrag.o;
+  restoreDragStart(o, axisDrag.start);
+  try { setLocalFull(o, axisDrag.axis, axisDrag.newFull); } catch (err) { console.error(err); }
+  if (axisDrag.wasOnPlate) o.pos.y = objHeight(o) / 2;
+  const mesh = meshes[o.id];
+  if (mesh) mesh.scale.set(1, 1, 1);
+  rebuildMesh(o);
+  refreshResizeHandles();
+  renderProps();
+  updateDimReadout();
+}
+function applyResizeDrag() {
+  if (!resizeDrag || resizeDrag.factor == null) return;
+  const o = resizeDrag.o;
+  restoreDragStart(o, resizeDrag.start);
+  try { scaleObject(o, resizeDrag.factor); } catch (err) { console.error(err); }
+  const mesh = meshes[o.id];
+  if (mesh) mesh.scale.set(1, 1, 1);
+  rebuildMesh(o);
+  refreshResizeHandles();
+  renderProps();
+  updateDimReadout();
+}
 renderer.domElement.addEventListener("pointerdown", e => {
   if (carryState) { // 移動中のクリックで確定
     e.preventDefault();
@@ -2074,11 +2616,13 @@ renderer.domElement.addEventListener("pointerdown", e => {
         pos: { ...o.pos },
       };
       snapshot();
+      // 加工済み・大きなメッシュは計算が重いので、ドラッグ中は見た目だけ変えて確定時に反映する
+      const heavy = o.type === "custom" && (!!o.recipe || (o.mesh && o.mesh.t.length > 3000));
       if (hd.handle === "axis") {
         const planeNormal = camera.getWorldDirection(new THREE.Vector3());
         const planePoint = hits[0].object.position.clone();
         axisDrag = {
-          o, axis: hd.axis, sign: hd.sign,
+          o, axis: hd.axis, sign: hd.sign, heavy,
           axisWorld: axisWorldDir(o, hd.axis),
           startFull: localFull(o)[hd.axis],
           planeNormal, planePoint,
@@ -2088,7 +2632,7 @@ renderer.domElement.addEventListener("pointerdown", e => {
         };
       } else {
         resizeDrag = {
-          o, center: resizeMode.center,
+          o, center: resizeMode.center, heavy,
           startDist: Math.max(6, distToCenter(e, resizeMode.center)),
           start: startState,
         };
@@ -2104,8 +2648,10 @@ renderer.domElement.addEventListener("pointerdown", e => {
 }, true);
 window.addEventListener("pointerup", () => {
   cancelLongPress();
-  if (resizeDrag) { resizeDrag = null; controls.enabled = true; }
-  if (axisDrag) { axisDrag = null; controls.enabled = true; }
+  if (penMode && penPts) { finishPenStroke(); return; }
+  if (editDrag) { editDrag = null; controls.enabled = true; rebuildAll(); updateEditHandles(); }
+  if (resizeDrag) { if (resizeDrag.heavy) applyResizeDrag(); resizeDrag = null; controls.enabled = true; }
+  if (axisDrag) { if (axisDrag.heavy) applyAxisDrag(); axisDrag = null; controls.enabled = true; }
   if (dragMove) { clearSnapGuides(); rebuildAll(); }
   if (dragCandidate || dragMove) { controls.enabled = true; } // タッチ移動の終了で視点回転を戻す
   dragCandidate = null; dragMove = null;
@@ -2650,7 +3196,7 @@ const SYSTEM_PROMPT = `あなたは3Dプリンター用CADアプリ「かんた�
 - sphere/dome: {r}
 - tube: {ro,ri,h}（外半径・内半径・高さの穴あき筒）
 - halfcyl: {r,len}（かまぼこ型）
-- text: 立体文字。params {size,h(厚み)}、さらに text（文字列）と font（helvetiker/helvetiker_bold/optimer/gentilis/droid）。上から読める向きで寝ている。板に載せてunionで浮き文字、subtractで彫り文字にできる。日本語は出せないため英数字を勧める
+- text: 立体文字。params {size(文字の高さmm),h(厚み)}、さらに text（文字列。日本語もOK）と font（gothic/gothicB/mincho/maru/hand）。上から読める向きで寝ている。板に載せてunionで浮き文字、subtractで彫り文字にできる
 - custom: 加工済みメッシュ。paramsは無いが、recipe（設計手順）があれば作り直せる
 
 recipe（重要）:
@@ -2661,7 +3207,7 @@ recipe（重要）:
 
 ops一覧（JSON配列で出力）:
 - {"op":"create","type":"box","params":{"w":30,"d":20,"h":10},"pos":{"x":0,"z":0},"color":"#4f8ef7","name":"任意"}
-- 文字を作る例: {"op":"create","type":"text","text":"HELLO","font":"helvetiker_bold","params":{"size":12,"h":3},"pos":{"x":0,"z":0},"name":"文字1"}
+- 文字を作る例: {"op":"create","type":"text","text":"加藤","font":"gothicB","params":{"size":12,"h":3},"pos":{"x":0,"z":0},"name":"文字1"}
 - {"op":"decompose","target":"名前"} 合体/くり抜きした形を部品に分解する
 - {"op":"array","target":"名前","count":3,"gap":5} 横に等間隔で並べて複製 / {"op":"mirror","target":"名前"} 左右反転(text/sketch/customのみ有効) / {"op":"drop","target":"名前"} 床に接地("*"で全部) / {"op":"align_row"} 全部を横一列に整列
 - {"op":"modify","target":"名前","params":{...},"pos":{...},"rot":{...},"color":"...","name":"..."} 一部だけ指定可。customのparamsは変更不可（rebuildを使う）
@@ -3006,6 +3552,14 @@ document.getElementById("btnAiPause").onclick = () => {
   log(settings.aiOff ? "AIを一時停止しました（料金は発生しません。▶で再開）" : "AIを再開しました");
 };
 overlay.onclick = (e) => { if (e.target === overlay) overlay.style.display = "none"; };
+
+/* 背景テーマ切り替え */
+document.getElementById("btnTheme").onclick = () => {
+  applyTheme(themeName === "dark" ? "light" : "dark");
+  settings.theme = themeName;
+  saveSettings();
+  log(themeName === "light" ? "背景を白にしました" : "背景を黒にしました");
+};
 
 /* AIパネル 表示/非表示（編集画面を広く使う） */
 document.getElementById("btnToggleAI").onclick = () => {
@@ -3479,6 +4033,7 @@ document.getElementById("btnStl").onclick = () => {
 
 /* ================= 初期化 ================= */
 resize();
+applyTheme(settings.theme || "dark");
 updateAiStatus();
 addBubble("ai", settings.apiKey
   ? "こんにちは！設計の相談でも「作って」でも、自由に話しかけてください。"
